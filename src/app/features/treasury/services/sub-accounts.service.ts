@@ -31,14 +31,25 @@ import {
 
 /**
  * Every write (account CRUD, voucher) recomputes a sub-account balance, so it
- * invalidates the single `sub-account` scope — lists, the all-vouchers log and
- * any open statement all refetch. Sub-accounts are self-contained ledgers, so
- * the company `treasury` scope is intentionally left untouched.
+ * invalidates the `sub-account` scope — lists, the all-vouchers log and any
+ * open statement all refetch.
  */
 const SUB_ACCOUNTS_CACHE_KEY = 'sub-account';
 
 /** Short TTL: balances move on every receipt/payment. */
 const SUB_ACCOUNTS_TTL_MS = 60 * 1000;
+
+/**
+ * Vouchers also move the cash of the treasury they post through — refresh the
+ * treasury screens and the dashboard balance cards with the sub-accounts.
+ */
+const VOUCHER_INVALIDATE_KEYS = [
+  SUB_ACCOUNTS_CACHE_KEY,
+  'treasur',
+  'financial-separation',
+  'home-summary',
+  'balance-check',
+] as const;
 
 /** Transfer edits/deletes move balances — also drop the dashboard balance cards. */
 const TRANSFER_INVALIDATE_KEYS = [
@@ -122,7 +133,7 @@ export class SubAccountsService {
       payload,
       {
         context: withInlineHandling(
-          withCacheInvalidate([SUB_ACCOUNTS_CACHE_KEY]),
+          withCacheInvalidate(VOUCHER_INVALIDATE_KEYS),
         ),
       },
     );
@@ -138,7 +149,7 @@ export class SubAccountsService {
       payload,
       {
         context: withInlineHandling(
-          withCacheInvalidate([SUB_ACCOUNTS_CACHE_KEY]),
+          withCacheInvalidate(VOUCHER_INVALIDATE_KEYS),
         ),
       },
     );
@@ -150,7 +161,7 @@ export class SubAccountsService {
       API_ENDPOINTS.subAccounts.voucherById(voucherId),
       {
         context: withInlineHandling(
-          withCacheInvalidate([SUB_ACCOUNTS_CACHE_KEY]),
+          withCacheInvalidate(VOUCHER_INVALIDATE_KEYS),
         ),
       },
     );
@@ -298,6 +309,8 @@ export class SubAccountsService {
       PageIndex: query.pageIndex ?? 1,
       PageSize: query.pageSize ?? 10,
       search: query.search?.trim() || undefined,
+      representativeId: query.representativeId || undefined,
+      sort: query.sort && query.sort !== 'newest' ? query.sort : undefined,
     };
   }
 

@@ -1,11 +1,135 @@
-.sap-search {
+/* ── Toolbar: search grows, sort keeps its natural width ── */
+.sap-toolbar {
   display: flex;
   align-items: center;
   gap: 8px;
   padding: 0 2px 10px;
+  flex-wrap: wrap;
+}
+
+.sap-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1 1 240px;
+  min-width: 0;
 
   .form-control {
     flex: 1 1 auto;
+    min-width: 0;
+  }
+}
+
+.sap-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  flex: 0 1 auto;
+
+  .form-select {
+    min-width: 160px;
+  }
+
+  @media (max-width: 576px) {
+    flex: 1 1 100%;
+
+    .form-select {
+      flex: 1 1 auto;
+      min-width: 0;
+    }
+  }
+}
+
+.sap-field-label {
+  font-size: 11px;
+  color: var(--txt2);
+  white-space: nowrap;
+}
+
+/* ── Sortable headers ── */
+.sap-sort-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+
+  &:hover,
+  &:focus-visible,
+  &.is-active {
+    color: var(--bl);
+  }
+}
+
+.sap-sort-arrow {
+  font-size: 11px;
+  opacity: 0.45;
+
+  .is-active & {
+    opacity: 1;
+  }
+}
+
+/* ── Name cell with pin toggle ── */
+.sap-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+}
+
+.sap-pin {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  flex: 0 0 auto;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--txt3);
+  font-size: 11px;
+  cursor: pointer;
+  transform: rotate(45deg);
+  transition: color 0.12s, background-color 0.12s, transform 0.15s;
+
+  &:hover,
+  &:focus-visible {
+    color: var(--bl);
+    background: var(--bl-l);
+  }
+
+  &.is-pinned {
+    color: var(--am);
+    background: var(--am-l);
+    border-color: var(--am);
+    transform: rotate(0deg);
+  }
+}
+
+.sap-row--pinned td {
+  background: color-mix(in srgb, var(--am-l) 45%, transparent);
+}
+
+/* ── Owner (representative / management) ── */
+.sap-owner {
+  font-size: 11px;
+  color: var(--txt2);
+
+  &--mgmt {
+    display: inline-block;
+    padding: 1px 8px;
+    border-radius: 999px;
+    background: var(--bl-l);
+    color: var(--bl-d, var(--bl));
+    font-weight: 600;
   }
 }
 

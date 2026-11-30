@@ -8,17 +8,21 @@ import {
   output,
   signal,
 } from '@angular/core';
-import { FormsModule } from '@angular/forms';
+import { Observable, firstValueFrom } from 'rxjs';
 import { map } from 'rxjs/operators';
 
 import { ModalComponent } from '../../../../shared/components/modal/modal.component';
 import { PaginationComponent } from '../../../../shared/components/pagination/pagination.component';
 import { BadgeComponent } from '../../../../shared/components/badge/badge.component';
+import { WhatsappShareButtonComponent } from '../../../../shared/components/whatsapp-share-button/whatsapp-share-button.component';
 import { CurrencyArPipe } from '../../../../shared/pipes/currency-ar.pipe';
 import { DateArPipe } from '../../../../shared/pipes/date-ar.pipe';
 import { ApiError } from '../../../../core/models/api-response.model';
 import { DialogService } from '../../../../core/services/dialog.service';
-import { PrintService } from '../../../../core/services/print.service';
+import { PrintConfig, PrintService } from '../../../../core/services/print.service';
+import { PdfExportService } from '../../../../core/services/pdf-export.service';
+import { reportFromPrintConfig } from '../../../../core/pdf/pdf-report.template';
+import { formatPrintCurrency } from '../../../../core/utils/print-format.util';
 import { ToastService } from '../../../../core/services/toast.service';
 import { fetchAllPages } from '../../../../core/utils/api-list.util';
 
@@ -28,34 +32,33 @@ import {
   VOUCHER_TYPE_LABELS,
 } from '../../../vouchers/constants/voucher-labels';
 
-import { TreasuryService } from '../../services/treasury.service';
 import { SubAccountsService } from '../../services/sub-accounts.service';
 import {
   SubAccount,
   SubAccountStatement,
   SubAccountVoucher,
-  UpdateSubAccountVoucherPayload,
 } from '../../models/sub-account.model';
-import { LookupItem } from '../../../../core/models/lookup.model';
+import { SubAccountVoucherEditModalComponent } from '../sub-account-voucher-edit-modal/sub-account-voucher-edit-modal.component';
 
 const DEFAULT_PAGE_SIZE = 10;
 
 /**
  * Per-account ledger (كشف حساب). Shows the account header plus a paginated,
  * running-balance list of its receipt/payment vouchers, and exports the full
- * filtered ledger to a PDF.
+ * ledger (every page) to a printable PDF or a WhatsApp-ready PDF file.
  */
 @Component({
   selector: 'app-sub-account-statement-modal',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
-    FormsModule,
     ModalComponent,
     PaginationComponent,
     BadgeComponent,
+    WhatsappShareButtonComponent,
     CurrencyArPipe,
     DateArPipe,
+    SubAccountVoucherEditModalComponent,
   ],
   templateUrl: './sub-account-statement-modal.component.html',
   styleUrl: './sub-account-statement-modal.component.scss',
@@ -70,8 +73,8 @@ export class SubAccountStatementModalComponent {
 
   // ── deps ──
   private readonly service = inject(SubAccountsService);
-  private readonly treasuryService = inject(TreasuryService);
   private readonly printer = inject(PrintService);
+  private readonly pdf = inject(PdfExportService);
   private readonly toast = inject(ToastService);
   private readonly dialog = inject(DialogService);
 
@@ -87,6 +90,10 @@ export class SubAccountStatementModalComponent {
   protected readonly count = signal(0);
   protected readonly totalPages = signal(0);
 
+  // ── edit-voucher dialog ──
+  protected readonly editOpen = signal(false);
+  protected readonly editTarget = signal<SubAccountVoucher | null>(null);
+
   // ── derived ──
   protected readonly header = computed(
     () => this.statement()?.account ?? this.account(),
@@ -100,28 +107,14 @@ export class SubAccountStatementModalComponent {
   });
 
   /** Totals across the visible page — quick orientation, not the grand total. */
-  protected readonly pageReceipts = computed(() =>
-    this.vouchers()
-      .filter((v) => v.type === VoucherType.Receipt)
-      .reduce((s, v) => s + (v.amount ?? 0), 0),
-  );
-  protected readonly pagePayments = computed(() =>
-    this.vouchers()
-      .filter((v) => v.type === VoucherType.Payment)
-      .reduce((s, v) => s + (v.amount ?? 0), 0),
-  );
+  protected readonly pageReceipts = computed(() => sumOf(this.vouchers(), VoucherType.Receipt));
+  protected readonly pagePayments = computed(() => sumOf(this.vouchers(), VoucherType.Payment));
 
-  // ── edit-voucher modal state ──
-  protected readonly treasuries = signal<LookupItem[]>([]);
-  protected readonly editVoucherOpen = signal(false);
-  protected readonly editVoucherSubmitting = signal(false);
-  protected readonly editVoucherTarget = signal<SubAccountVoucher | null>(null);
-  protected readonly editVoucherForm = signal<{
-    amount: number;
-    treasuryId: number | null;
-    date: string;
-    notes: string;
-  }>({ amount: 0, treasuryId: null, date: '', notes: '' });
+  protected readonly whatsappCaption = computed(() => {
+    const a = this.header();
+    if (!a) return '';
+    return [`*كشف حساب: ${a.name}*`, `الرصيد الحالي: ${formatPrintCurrency(a.balance)}`].join('\n');
+  });
 
   private lastAccountId: number | null = null;
   private debounceTimer: ReturnType<typeof setTimeout> | null = null;
@@ -140,18 +133,6 @@ export class SubAccountStatementModalComponent {
           () => this.fetch(account.id, page, size, false),
           120,
         );
-      },
-      { allowSignalWrites: true },
-    );
-
-    // Load treasuries once for the edit-voucher form.
-    effect(
-      () => {
-        if (!this.open() || this.treasuries().length > 0) return;
-        this.treasuryService.lookup().subscribe({
-          next: (list) => this.treasuries.set(list),
-          error: () => {},
-        });
       },
       { allowSignalWrites: true },
     );
@@ -194,64 +175,25 @@ export class SubAccountStatementModalComponent {
    * Transfer-leg mirror rows (created by a direct sub-account-to-sub-account
    * transfer) carry no treasury and can't be edited/deleted through the
    * generic voucher endpoints — the backend rejects that with a 400.
+   * Detected by the missing treasury only: voucher numbers are plain serials
+   * and carry no type prefix.
    */
   protected isTransferLeg(v: SubAccountVoucher): boolean {
     return v.treasuryId == null;
   }
 
-  /** Exports every voucher in the ledger (all pages) to a PDF. */
+  // ─────────── export ───────────
+
+  /** Prints every voucher in the ledger (all pages). */
   protected print(): void {
     const account = this.header();
     if (!account || this.isPrinting()) return;
     this.isPrinting.set(true);
 
-    fetchAllPages<SubAccountVoucher>((pageIndex, pageSize) =>
-      this.service
-        .refreshStatement(account.id, { pageIndex, pageSize })
-        .pipe(map((s) => s.vouchers)),
-    ).subscribe({
-      next: (rows) => {
+    this.loadPrintConfig(account).subscribe({
+      next: (config) => {
         this.isPrinting.set(false);
-        const receipts = rows
-          .filter((r) => r.type === VoucherType.Receipt)
-          .reduce((s, r) => s + (r.amount ?? 0), 0);
-        const payments = rows
-          .filter((r) => r.type === VoucherType.Payment)
-          .reduce((s, r) => s + (r.amount ?? 0), 0);
-
-        this.printer.print<SubAccountVoucher>({
-          title: 'كشف حساب فرعي',
-          subtitle: account.name,
-          meta: [
-            { label: 'رقم الهاتف', value: account.phoneNumber || '—' },
-            { label: 'الرصيد الحالي', value: `${Math.round(account.balance).toLocaleString('ar-EG')} ج.م` },
-            { label: 'عدد السندات', value: String(rows.length) },
-          ],
-          orientation: 'landscape',
-          columns: [
-            { key: 'date', header: 'التاريخ', align: 'center', format: 'shortDate' },
-            { key: 'voucherNumber', header: 'رقم السند', align: 'center' },
-            {
-              key: 'type',
-              header: 'النوع',
-              align: 'center',
-              format: (v) => VOUCHER_TYPE_LABELS[v as VoucherType] ?? String(v),
-            },
-            { key: 'amount', header: 'المبلغ', align: 'end', format: 'currency', bold: true },
-            { key: 'balanceAfter', header: 'الرصيد بعد', align: 'end', format: 'currency' },
-            { key: 'notes', header: 'ملاحظات', align: 'start' },
-          ],
-          totals: {
-            label: 'الإجمالي (قبض / صرف)',
-            labelColSpan: 3,
-            cells: [
-              `${Math.round(receipts).toLocaleString('ar-EG')} / ${Math.round(payments).toLocaleString('ar-EG')} ج.م`,
-              `${Math.round(account.balance).toLocaleString('ar-EG')} ج.م`,
-              '',
-            ],
-          },
-          rows,
-        });
+        this.printer.print(config);
       },
       error: () => {
         this.isPrinting.set(false);
@@ -260,74 +202,86 @@ export class SubAccountStatementModalComponent {
     });
   }
 
-  // ─────────── edit-voucher handlers ───────────
+  /** Same ledger as the printout (every page), as a PDF file for WhatsApp. */
+  protected readonly buildStatementPdf = async (): Promise<string> => {
+    const account = this.header();
+    if (!account) throw new Error('No sub-account selected');
+    const config = await firstValueFrom(this.loadPrintConfig(account));
+    return this.pdf.renderReport(
+      reportFromPrintConfig(config, {
+        caption: `السندات (${config.rows.length.toLocaleString('ar-EG')})`,
+        metrics: [
+          { label: 'الرصيد الحالي', value: formatPrintCurrency(account.balance), emphasis: true },
+          { label: 'إجمالي القبض', value: formatPrintCurrency(sumOf(config.rows, VoucherType.Receipt)), tone: 'positive' },
+          { label: 'إجمالي الصرف', value: formatPrintCurrency(sumOf(config.rows, VoucherType.Payment)), tone: 'negative' },
+          { label: 'عدد السندات', value: config.rows.length.toLocaleString('ar-EG') },
+        ],
+      }),
+    );
+  };
+
+  private loadPrintConfig(account: SubAccount): Observable<PrintConfig<SubAccountVoucher>> {
+    return fetchAllPages<SubAccountVoucher>((pageIndex, pageSize) =>
+      this.service
+        .refreshStatement(account.id, { pageIndex, pageSize })
+        .pipe(map((s) => s.vouchers)),
+    ).pipe(
+      map((rows): PrintConfig<SubAccountVoucher> => ({
+        title: 'كشف حساب فرعي',
+        subtitle: account.name,
+        meta: [
+          { label: 'رقم الهاتف', value: account.phoneNumber || '—' },
+          { label: 'الرصيد الحالي', value: formatPrintCurrency(account.balance) },
+          { label: 'عدد السندات', value: String(rows.length) },
+        ],
+        orientation: 'landscape',
+        columns: [
+          { key: 'date', header: 'التاريخ', align: 'center', format: 'shortDate' },
+          { key: 'voucherNumber', header: 'رقم السند', align: 'center' },
+          {
+            key: 'type',
+            header: 'النوع',
+            align: 'center',
+            format: (v) => VOUCHER_TYPE_LABELS[v as VoucherType] ?? String(v),
+          },
+          { key: 'amount', header: 'المبلغ', align: 'end', format: 'currency', bold: true },
+          { key: 'balanceAfter', header: 'الرصيد بعد', align: 'end', format: 'currency' },
+          { key: 'notes', header: 'ملاحظات', align: 'start' },
+        ],
+        totals: {
+          label: 'الإجمالي (قبض / صرف)',
+          labelColSpan: 3,
+          cells: [
+            `${Math.round(sumOf(rows, VoucherType.Receipt)).toLocaleString('ar-EG')} / ${Math.round(sumOf(rows, VoucherType.Payment)).toLocaleString('ar-EG')} ج.م`,
+            formatPrintCurrency(account.balance),
+            '',
+          ],
+        },
+        rows,
+      })),
+    );
+  }
+
+  // ─────────── edit / delete ───────────
 
   protected openEditVoucher(v: SubAccountVoucher): void {
     if (this.isTransferLeg(v)) {
       this.toast.error('لا يمكن تعديل هذا السند لأنه ناتج عن عملية تحويل بين حسابين فرعيين.');
       return;
     }
-    this.editVoucherTarget.set(v);
-    this.editVoucherForm.set({
-      amount: v.amount,
-      treasuryId: v.treasuryId,
-      date: v.date.split('T')[0],
-      notes: v.notes ?? '',
-    });
-    this.editVoucherOpen.set(true);
+    this.editTarget.set(v);
+    this.editOpen.set(true);
   }
 
   protected closeEditVoucher(): void {
-    if (this.editVoucherSubmitting()) return;
-    this.editVoucherOpen.set(false);
-    this.editVoucherTarget.set(null);
+    this.editOpen.set(false);
+    this.editTarget.set(null);
   }
 
-  protected updateEditVoucherForm<K extends keyof ReturnType<typeof this.editVoucherForm>>(
-    key: K,
-    value: ReturnType<typeof this.editVoucherForm>[K],
-  ): void {
-    this.editVoucherForm.update((f) => ({ ...f, [key]: value }));
+  protected onVoucherEdited(): void {
+    this.closeEditVoucher();
+    this.refresh();
   }
-
-  protected submitEditVoucher(): void {
-    const target = this.editVoucherTarget();
-    const f = this.editVoucherForm();
-    if (!target) return;
-    if (!f.amount || f.amount <= 0) {
-      this.toast.error('أدخل مبلغًا صحيحًا');
-      return;
-    }
-    if (!f.treasuryId) {
-      this.toast.error('اختر الخزينة');
-      return;
-    }
-
-    const payload: UpdateSubAccountVoucherPayload = {
-      treasuryId: f.treasuryId,
-      amount: Number(f.amount),
-      date: f.date,
-      notes: f.notes?.trim() ?? '',
-    };
-
-    this.editVoucherSubmitting.set(true);
-    this.service.updateVoucher(target.id, payload).subscribe({
-      next: () => {
-        this.editVoucherSubmitting.set(false);
-        this.editVoucherOpen.set(false);
-        this.editVoucherTarget.set(null);
-        this.toast.success('تم تعديل السند بنجاح');
-        const account = this.account();
-        if (account) this.fetch(account.id, this.pageIndex(), this.pageSize(), true);
-      },
-      error: (err: ApiError) => {
-        this.editVoucherSubmitting.set(false);
-        this.toast.error(err?.message || 'فشل تعديل السند');
-      },
-    });
-  }
-
-  // ── delete ──
 
   protected async confirmDeleteVoucher(v: SubAccountVoucher): Promise<void> {
     if (this.isTransferLeg(v)) {
@@ -348,8 +302,7 @@ export class SubAccountStatementModalComponent {
       next: () => {
         this.deletingId.set(null);
         this.toast.success('تم حذف السند بنجاح');
-        const account = this.account();
-        if (account) this.fetch(account.id, this.pageIndex(), this.pageSize(), true);
+        this.refresh();
       },
       error: (err: ApiError) => {
         this.deletingId.set(null);
@@ -397,4 +350,8 @@ export class SubAccountStatementModalComponent {
       },
     });
   }
+}
+
+function sumOf(rows: readonly SubAccountVoucher[], type: VoucherType): number {
+  return rows.filter((r) => r.type === type).reduce((s, r) => s + (r.amount ?? 0), 0);
 }

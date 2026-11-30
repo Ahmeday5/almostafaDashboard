@@ -9,7 +9,6 @@ import {
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 
-import { ModalComponent } from '../../../../shared/components/modal/modal.component';
 import { PaginationComponent } from '../../../../shared/components/pagination/pagination.component';
 import { BadgeComponent } from '../../../../shared/components/badge/badge.component';
 import {
@@ -31,13 +30,9 @@ import {
   VOUCHER_TYPE_OPTIONS,
 } from '../../../vouchers/constants/voucher-labels';
 
-import { TreasuryService } from '../../services/treasury.service';
 import { SubAccountsService } from '../../services/sub-accounts.service';
-import {
-  SubAccountVoucher,
-  UpdateSubAccountVoucherPayload,
-} from '../../models/sub-account.model';
-import { LookupItem } from '../../../../core/models/lookup.model';
+import { SubAccountVoucher } from '../../models/sub-account.model';
+import { SubAccountVoucherEditModalComponent } from '../sub-account-voucher-edit-modal/sub-account-voucher-edit-modal.component';
 
 const DEFAULT_PAGE_SIZE = 10;
 const REFETCH_DEBOUNCE_MS = 250;
@@ -56,12 +51,12 @@ const REFETCH_DEBOUNCE_MS = 250;
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
     FormsModule,
-    ModalComponent,
     PaginationComponent,
     BadgeComponent,
     SearchableSelectComponent,
     CurrencyArPipe,
     DateArPipe,
+    SubAccountVoucherEditModalComponent,
   ],
   templateUrl: './sub-account-vouchers-log.component.html',
   styleUrl: './sub-account-vouchers-log.component.scss',
@@ -72,7 +67,6 @@ export class SubAccountVouchersLogComponent {
 
   // ── deps ──
   private readonly service = inject(SubAccountsService);
-  private readonly treasuryService = inject(TreasuryService);
   private readonly printer = inject(PrintService);
   private readonly toast = inject(ToastService);
   private readonly dialog = inject(DialogService);
@@ -87,17 +81,9 @@ export class SubAccountVouchersLogComponent {
   protected readonly accountOptions = signal<SearchableSelectOption[]>([]);
   protected readonly deletingId = signal<number | null>(null);
 
-  // ── edit-voucher modal state ──
-  protected readonly treasuries = signal<LookupItem[]>([]);
-  protected readonly editVoucherOpen = signal(false);
-  protected readonly editVoucherSubmitting = signal(false);
-  protected readonly editVoucherTarget = signal<SubAccountVoucher | null>(null);
-  protected readonly editVoucherForm = signal<{
-    amount: number;
-    treasuryId: number | null;
-    date: string;
-    notes: string;
-  }>({ amount: 0, treasuryId: null, date: '', notes: '' });
+  // ── edit-voucher dialog ──
+  protected readonly editOpen = signal(false);
+  protected readonly editTarget = signal<SubAccountVoucher | null>(null);
 
   // ── filters ──
   protected readonly searchTerm = signal('');
@@ -156,11 +142,6 @@ export class SubAccountVouchersLogComponent {
       this.loadAccounts();
     }
 
-    // Load treasuries once for the edit-voucher form.
-    this.treasuryService.lookup().subscribe({
-      next: (list) => this.treasuries.set(list),
-      error: () => {},
-    });
   }
 
   // ─────────── template handlers ───────────
@@ -232,63 +213,18 @@ export class SubAccountVouchersLogComponent {
       this.toast.error('لا يمكن تعديل هذا السند لأنه ناتج عن عملية تحويل بين حسابين فرعيين.');
       return;
     }
-    this.editVoucherTarget.set(v);
-    this.editVoucherForm.set({
-      amount: v.amount,
-      treasuryId: v.treasuryId,
-      date: v.date.split('T')[0],
-      notes: v.notes ?? '',
-    });
-    this.editVoucherOpen.set(true);
+    this.editTarget.set(v);
+    this.editOpen.set(true);
   }
 
   protected closeEditVoucher(): void {
-    if (this.editVoucherSubmitting()) return;
-    this.editVoucherOpen.set(false);
-    this.editVoucherTarget.set(null);
+    this.editOpen.set(false);
+    this.editTarget.set(null);
   }
 
-  protected updateEditVoucherForm<K extends keyof ReturnType<typeof this.editVoucherForm>>(
-    key: K,
-    value: ReturnType<typeof this.editVoucherForm>[K],
-  ): void {
-    this.editVoucherForm.update((f) => ({ ...f, [key]: value }));
-  }
-
-  protected submitEditVoucher(): void {
-    const target = this.editVoucherTarget();
-    const f = this.editVoucherForm();
-    if (!target) return;
-    if (!f.amount || f.amount <= 0) {
-      this.toast.error('أدخل مبلغًا صحيحًا');
-      return;
-    }
-    if (!f.treasuryId) {
-      this.toast.error('اختر الخزينة');
-      return;
-    }
-
-    const payload: UpdateSubAccountVoucherPayload = {
-      treasuryId: f.treasuryId,
-      amount: Number(f.amount),
-      date: f.date,
-      notes: f.notes?.trim() ?? '',
-    };
-
-    this.editVoucherSubmitting.set(true);
-    this.service.updateVoucher(target.id, payload).subscribe({
-      next: () => {
-        this.editVoucherSubmitting.set(false);
-        this.editVoucherOpen.set(false);
-        this.editVoucherTarget.set(null);
-        this.toast.success('تم تعديل السند بنجاح');
-        this.fetch(this.trigger(), true);
-      },
-      error: (err: ApiError) => {
-        this.editVoucherSubmitting.set(false);
-        this.toast.error(err?.message || 'فشل تعديل السند');
-      },
-    });
+  protected onVoucherEdited(): void {
+    this.closeEditVoucher();
+    this.fetch(this.trigger(), true);
   }
 
   // ── delete ──

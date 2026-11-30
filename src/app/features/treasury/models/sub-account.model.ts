@@ -31,11 +31,20 @@ export interface SubAccountPayload {
   representativeId?: number;
 }
 
+/**
+ * Server-side ordering for `GET /dashboard/sub-accounts`, applied across all
+ * pages. `newest` is the API default and is sent as no `sort` at all.
+ */
+export type SubAccountSort = 'newest' | 'balanceDesc' | 'balanceAsc' | 'nameAsc' | 'nameDesc';
+
 /** Query for `GET /dashboard/sub-accounts` — `search` matches name or phone. */
 export interface SubAccountsQuery {
   pageIndex?: number;
   pageSize?: number;
   search?: string;
+  /** Only this representative's accounts; omitted = every account. */
+  representativeId?: number | null;
+  sort?: SubAccountSort;
 }
 
 /**
@@ -63,6 +72,8 @@ export interface SubAccountVoucher {
    */
   treasuryId: number | null;
   treasuryName: string | null;
+  /** Treasury balance right after this voucher posted (write responses). */
+  treasuryBalanceAfter?: number | null;
 }
 
 /**
@@ -79,6 +90,12 @@ export interface CreateSubAccountVoucherPayload {
 
 /** PUT /dashboard/sub-accounts/vouchers/{voucherId} body. */
 export interface UpdateSubAccountVoucherPayload {
+  /**
+   * Receipt ⇄ Payment switch — omit to keep the current type. The server
+   * reverses the old effect on the sub-account and treasury balances, re-posts
+   * the new one and re-prefixes the voucher number (`SA-RCP` ↔ `SA-PAY`).
+   */
+  type?: VoucherType;
   treasuryId: number;
   amount: number;
   date: string;

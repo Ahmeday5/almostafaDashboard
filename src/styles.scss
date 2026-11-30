@@ -374,6 +374,30 @@ body {
   }
 }
 
+/* ── TABLE ROW ACTIONS — one compact line, never stacked into a tall row ── */
+.row-actions {
+  display: inline-flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  white-space: nowrap;
+  vertical-align: middle;
+
+  > .btn {
+    flex: 0 0 auto;
+    white-space: nowrap;
+  }
+
+  @media (max-width: 576px) {
+    gap: 3px;
+
+    > .btn-sm {
+      padding: 4px 8px;
+    }
+  }
+}
+
 /* ── STAT CARD INNER (used via component + directly in pages) ── */
 .sc {
   background: var(--bg3);

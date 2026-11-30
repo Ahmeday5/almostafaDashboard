@@ -119,6 +119,7 @@ export interface RepStatementRepresentative {
   phoneNumber: string;
   profitRatePercent: number;
   status: RepresentativeStatus;
+  /** Real balance — the sum of the representative's operating treasuries. */
   treasuryBalance: number;
 }
 
@@ -138,21 +139,72 @@ export interface RepStatementSummary {
   lastContractDate: string | null;
 }
 
-/** One contract row inside a representative statement. */
+/** Contract status as the statement API sends it. */
+export type RepStatementContractStatus = 'Active' | 'Completed' | 'Cancelled';
+
+/**
+ * One contract row inside a representative statement. Money fields are
+ * server-computed; `profit`, `collectedProfit` and `remainingProfit` may be
+ * negative (a loss-making contract).
+ */
 export interface RepStatementContractRow {
   contractId: number;
   clientId: number;
   clientName: string;
   productId: number | null;
+  /** Every item's product; several are joined with "، ". */
   productName: string | null;
+  /** `true` = direct contract (no warehouse stock involved). */
+  isDirectContract: boolean;
+  /** Sum of all item quantities. */
   quantity: number;
+  /** saleAmount ÷ quantity. */
+  unitPrice: number;
   cashPrice: number;
+  downPayment: number;
+  /** Down payment + all installments. */
   saleAmount: number;
   cost: number;
   profit: number;
+  /** Down payment + installments paid so far. */
+  paidAmount: number;
+  /** Installments not yet paid. */
+  remainingAmount: number;
+  /** Unpaid part of installments already past their due date. */
+  overdueAmount: number;
+  overdueInstallmentsCount: number;
+  /** Profit pro-rated by the collected share of the contract. */
+  collectedProfit: number;
+  /** profit − collectedProfit. */
+  remainingProfit: number;
+  /** The representative's full commission on the contract (an amount; 0 when cancelled). */
+  representativeCommission: number;
+  /** Commission earned so far — grows with collection. */
   commission: number;
-  status: string;
+  status: RepStatementContractStatus | string;
   dateOfSale: string;
+}
+
+/**
+ * Totals across every contract matching the search (all pages), excluding
+ * cancelled contracts — computed by the server, never from the visible page.
+ */
+export interface RepStatementContractsTotals {
+  contractsCount: number;
+  quantity: number;
+  cashPrice: number;
+  downPayment: number;
+  saleAmount: number;
+  cost: number;
+  profit: number;
+  paidAmount: number;
+  remainingAmount: number;
+  overdueAmount: number;
+  overdueInstallmentsCount: number;
+  collectedProfit: number;
+  remainingProfit: number;
+  representativeCommission: number;
+  commission: number;
 }
 
 /** Wire shape of `data` for both statement endpoints. */
@@ -160,6 +212,8 @@ export interface RepresentativeStatement {
   representative: RepStatementRepresentative;
   summary: RepStatementSummary;
   contracts: PagedResponse<RepStatementContractRow>;
+  /** Absent only on servers predating the totals row. */
+  totals: RepStatementContractsTotals | null;
 }
 
 // ── Commission payout ───────────────────────────────────────────────────

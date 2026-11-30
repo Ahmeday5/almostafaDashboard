@@ -51,9 +51,30 @@
   margin-top: 2px;
 }
 
-.rs-head-balance { text-align: center; }
-.rs-head-balance-label { font-size: 11px; color: var(--txt3); }
-.rs-head-balance-val { font-weight: 700; color: var(--bl); }
+/* Treasury balance — the representative's real cash position. */
+.rs-balance {
+  flex: 0 0 auto;
+  min-width: 140px;
+  padding: 8px 14px;
+  border: 1px solid var(--bl);
+  border-radius: var(--r);
+  background: var(--bl-l);
+  text-align: center;
+
+  &--neg {
+    border-color: var(--re);
+    background: var(--re-l);
+
+    .rs-balance-val { color: var(--re); }
+  }
+}
+.rs-balance-label { font-size: 11px; color: var(--txt2); }
+.rs-balance-val { font-size: 16px; font-weight: 700; color: var(--bl); }
+
+@media (max-width: 576px) {
+  .rs-head { flex-wrap: wrap; }
+  .rs-balance { flex: 1 1 100%; }
+}
 
 .rs-grid {
   display: grid;
@@ -73,5 +94,104 @@
 .rs-cell-l { font-size: 11px; color: var(--txt3); }
 .rs-cell-v { font-weight: 700; }
 .rs-pos { color: var(--gr); }
-.rs-due { color: var(--re, #c0392b); }
+.rs-neg { color: var(--re, #c0392b); }
 
+/* ── Contracts table: wide, scrolls inside its own frame ── */
+.rs-table-wrap {
+  margin-bottom: 0;
+  max-width: 100%;
+}
+
+.rs-table {
+  min-width: 1700px;
+
+  .rs-num { font-variant-numeric: tabular-nums; }
+  .rs-strong { font-weight: 700; }
+
+  /* Client column stays visible while scrolling (RTL → pinned right). */
+  .rs-sticky {
+    position: sticky;
+    right: 0;
+    z-index: 1;
+    min-width: 150px;
+    text-align: start;
+    background: var(--bg2);
+    box-shadow: -1px 0 0 var(--brd);
+  }
+  thead .rs-sticky { z-index: 2; background: var(--bg3); }
+  tbody tr:hover .rs-sticky { background: var(--bg3); }
+}
+
+.rs-product {
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rs-overdue {
+  background: var(--re-l) !important;
+  color: var(--re);
+  font-weight: 700;
+}
+
+/* Cancelled contracts: faded and struck through, badge stays readable. */
+.rs-row--cancelled td {
+  opacity: 0.6;
+
+  &.rs-num { text-decoration: line-through; }
+  &.rs-status { opacity: 1; }
+}
+
+.rs-totals td {
+  font-weight: 700;
+  background: var(--bg3);
+  border-top: 2px solid var(--brd);
+  padding: 8px 10px;
+  text-align: center;
+}
+
+.rs-note {
+  margin-top: 6px;
+  font-size: 10.5px;
+  color: var(--txt3);
+}
+
+/* Client name → opens the client's account statement. */
+.rs-client {
+  font-weight: 600;
+}
+
+.rs-client-sub {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 2px;
+  font-size: 9.5px;
+  font-weight: 500;
+  color: var(--txt3);
+}
+
+.rs-contract-no { font-family: monospace; }
+
+.rs-tag {
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--pu-l);
+  color: var(--pu);
+  font-weight: 600;
+}
+
+.rs-client-link {
+  color: var(--bl);
+  font-weight: 600;
+  text-decoration: none;
+  border-bottom: 1px dashed transparent;
+  transition: border-color 0.12s, color 0.12s;
+
+  &:hover,
+  &:focus-visible {
+    color: var(--bl-d, var(--bl));
+    border-bottom-color: currentColor;
+  }
+}

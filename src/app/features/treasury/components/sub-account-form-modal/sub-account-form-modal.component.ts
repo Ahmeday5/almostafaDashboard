@@ -27,6 +27,10 @@ import { LookupItem } from '../../../../core/models/lookup.model';
 
 import { SubAccountsService } from '../../services/sub-accounts.service';
 import { SubAccount, SubAccountPayload } from '../../models/sub-account.model';
+import {
+  MANAGEMENT_LABEL,
+  MANAGEMENT_OPTION_VALUE,
+} from '../../constants/sub-account-list.const';
 
 /**
  * Add / edit dialog for a sub-account. Only `name` and `phoneNumber` are
@@ -53,9 +57,11 @@ export class SubAccountFormModalComponent {
   readonly account = input<SubAccount | null>(null);
   readonly representatives = input<LookupItem[]>([]);
 
-  protected readonly repOptions = computed<SearchableSelectOption[]>(() =>
-    this.representatives().map((r) => ({ value: r.id, label: r.name })),
-  );
+  /** Management first (the default owner), then every representative. */
+  protected readonly repOptions = computed<SearchableSelectOption[]>(() => [
+    { value: MANAGEMENT_OPTION_VALUE, label: MANAGEMENT_LABEL, hint: 'حساب تابع للإدارة' },
+    ...this.representatives().map((r) => ({ value: r.id, label: r.name })),
+  ]);
 
   // ── outputs ──
   readonly closed = output<void>();
@@ -86,7 +92,7 @@ export class SubAccountFormModalComponent {
       '',
       [Validators.required, Validators.pattern(/^[0-9+\-\s()]{6,20}$/)],
     ],
-    representativeId: [null as number | null],
+    representativeId: [MANAGEMENT_OPTION_VALUE as number | null],
   });
 
   constructor() {
@@ -153,11 +159,11 @@ export class SubAccountFormModalComponent {
       this.form.reset({
         name: a.name,
         phoneNumber: a.phoneNumber,
-        representativeId: a.representativeId ?? null,
+        representativeId: a.representativeId ?? MANAGEMENT_OPTION_VALUE,
       });
       return;
     }
-    this.form.reset({ name: '', phoneNumber: '', representativeId: null });
+    this.form.reset({ name: '', phoneNumber: '', representativeId: MANAGEMENT_OPTION_VALUE });
   }
 
   private toPayload(): SubAccountPayload {
@@ -166,6 +172,7 @@ export class SubAccountFormModalComponent {
       name: raw.name.trim(),
       phoneNumber: raw.phoneNumber.trim(),
     };
+    // Management (or a cleared picker) = no representative: omit the field.
     if (raw.representativeId && raw.representativeId > 0) {
       payload.representativeId = raw.representativeId;
     }

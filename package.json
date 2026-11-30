@@ -21,6 +21,8 @@
     "@fortawesome/fontawesome-free": "^7.2.0",
     "apexcharts": "^4.0.0",
     "bootstrap": "^5.3.8",
+    "html2canvas-pro": "2.4.4",
+    "jspdf": "4.2.1",
     "ng-apexcharts": "^1.13.0",
     "ngx-toastr": "^17.0.2",
     "rxjs": "~7.8.0",

@@ -54,6 +54,15 @@
         }
         <span>🖨 طباعة PDF</span>
       </button>
+      @if (header(); as a) {
+        <app-whatsapp-share-button
+          [pdf]="buildStatementPdf"
+          [fileName]="'كشف-حساب-' + a.name"
+          [caption]="whatsappCaption()"
+          [phone]="a.phoneNumber"
+          [disabled]="vouchers().length === 0 || loading()"
+        />
+      }
     </div>
   </div>
 
@@ -97,7 +106,7 @@
                   تحويل بين حسابين
                 </span>
               } @else {
-                <div class="d-flex gap-1">
+                <div class="row-actions">
                   <button type="button" class="btn btn-sm" (click)="openEditVoucher(v)">تعديل</button>
                   <button
                     type="button"
@@ -158,66 +167,10 @@
   </ng-container>
 </app-modal>
 
-<!-- ── Edit Voucher Modal ── -->
-<app-modal
-  [open]="editVoucherOpen()"
-  size="md"
-  title="تعديل السند"
-  [closeOnBackdrop]="!editVoucherSubmitting()"
-  [closeOnEsc]="!editVoucherSubmitting()"
+<!-- ── Edit Voucher (amount / date / treasury / receipt ⇄ payment) ── -->
+<app-sub-account-voucher-edit-modal
+  [open]="editOpen()"
+  [voucher]="editTarget()"
   (closed)="closeEditVoucher()"
->
-  @if (editVoucherTarget(); as v) {
-  <div class="row g-2">
-    <div class="col-12 col-sm-6">
-      <label class="form-label">المبلغ (ج.م)</label>
-      <input
-        type="number"
-        class="form-control"
-        min="0"
-        step="0.01"
-        [ngModel]="editVoucherForm().amount"
-        (ngModelChange)="updateEditVoucherForm('amount', +$event)"
-      />
-    </div>
-    <div class="col-12 col-sm-6">
-      <label class="form-label">التاريخ</label>
-      <input
-        type="date"
-        class="form-control"
-        [ngModel]="editVoucherForm().date"
-        (ngModelChange)="updateEditVoucherForm('date', $event)"
-      />
-    </div>
-    <div class="col-12 col-sm-6">
-      <label class="form-label">الخزينة</label>
-      <select
-        class="form-select"
-        [ngModel]="editVoucherForm().treasuryId ?? ''"
-        (ngModelChange)="updateEditVoucherForm('treasuryId', $event ? +$event : null)"
-      >
-        <option value="">-- اختر الخزينة --</option>
-        @for (t of treasuries(); track t.id) {
-          <option [value]="t.id">{{ t.name }}</option>
-        }
-      </select>
-    </div>
-    <div class="col-12">
-      <label class="form-label">ملاحظات</label>
-      <textarea
-        class="form-control"
-        rows="2"
-        [ngModel]="editVoucherForm().notes"
-        (ngModelChange)="updateEditVoucherForm('notes', $event)"
-      ></textarea>
-    </div>
-  </div>
-  }
-
-  <ng-container modal-footer>
-    <button class="btn" (click)="closeEditVoucher()" [disabled]="editVoucherSubmitting()">إلغاء</button>
-    <button class="btn btn-bl" (click)="submitEditVoucher()" [disabled]="editVoucherSubmitting()">
-      {{ editVoucherSubmitting() ? 'جارٍ الحفظ...' : 'حفظ التعديلات' }}
-    </button>
-  </ng-container>
-</app-modal>
+  (saved)="onVoucherEdited()"
+/>

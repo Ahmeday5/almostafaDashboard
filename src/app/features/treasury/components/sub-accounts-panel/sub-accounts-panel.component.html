@@ -31,20 +31,53 @@
     </div>
   </div>
 
-  <!-- search -->
-  <div class="sap-search">
-    <input
-      type="text"
-      class="form-control form-control-sm"
-      [value]="searchTerm()"
-      (input)="onSearch($any($event.target).value)"
-      placeholder="ابحث بالاسم أو رقم الهاتف…"
-    />
-    @if (hasFilters()) {
-      <button type="button" class="btn btn-sm" (click)="clearSearch()">مسح</button>
+  <!-- search · representative · sort -->
+  <div class="sap-toolbar">
+    <div class="sap-search">
+      <input
+        type="search"
+        class="form-control form-control-sm"
+        [value]="searchTerm()"
+        (input)="onSearch($any($event.target).value)"
+        placeholder="ابحث بالاسم أو رقم الهاتف…"
+        aria-label="بحث في الحسابات الفرعية"
+      />
+      @if (loading()) {
+        <span class="spinner-border spinner-border-sm text-secondary" role="status" aria-hidden="true"></span>
+      }
+    </div>
+
+    @if (showRepFilter) {
+      <label class="sap-field">
+        <span class="sap-field-label">المندوب</span>
+        <select
+          class="form-select form-select-sm"
+          (change)="onRepresentativeChange($any($event.target).value)"
+          aria-label="تصفية حسب المندوب"
+        >
+          <option value="" [selected]="representativeId() == null">كل المناديب</option>
+          @for (r of repsLookup(); track r.id) {
+            <option [value]="r.id" [selected]="r.id === representativeId()">{{ r.name }}</option>
+          }
+        </select>
+      </label>
     }
-    @if (loading()) {
-      <span class="spinner-border spinner-border-sm text-secondary" role="status" aria-hidden="true"></span>
+
+    <label class="sap-field">
+      <span class="sap-field-label">ترتيب حسب</span>
+      <select
+        class="form-select form-select-sm"
+        (change)="onSortChange($any($event.target).value)"
+        aria-label="ترتيب الحسابات"
+      >
+        @for (opt of sortOptions; track opt.value) {
+          <option [value]="opt.value" [selected]="opt.value === sort()">{{ opt.label }}</option>
+        }
+      </select>
+    </label>
+
+    @if (hasFilters()) {
+      <button type="button" class="btn btn-sm" (click)="clearFilters()">مسح الفلاتر</button>
     }
   </div>
 
@@ -52,19 +85,47 @@
     <table class="table">
       <thead>
         <tr>
-          <th>الاسم</th>
+          <th [attr.aria-sort]="ariaSort('name')">
+            <button type="button" class="sap-sort-btn" [class.is-active]="sortDirection('name')" (click)="toggleColumnSort('name')" title="ترتيب حسب الاسم">
+              الاسم
+              <span class="sap-sort-arrow" aria-hidden="true">{{ sortDirection('name') === 'asc' ? '↑' : sortDirection('name') === 'desc' ? '↓' : '↕' }}</span>
+            </button>
+          </th>
           <th>رقم الهاتف</th>
           <th>المندوب</th>
-          <th>الرصيد</th>
+          <th [attr.aria-sort]="ariaSort('balance')">
+            <button type="button" class="sap-sort-btn" [class.is-active]="sortDirection('balance')" (click)="toggleColumnSort('balance')" title="ترتيب حسب الرصيد">
+              الرصيد
+              <span class="sap-sort-arrow" aria-hidden="true">{{ sortDirection('balance') === 'asc' ? '↑' : sortDirection('balance') === 'desc' ? '↓' : '↕' }}</span>
+            </button>
+          </th>
           <th class="text-center">إجراءات</th>
         </tr>
       </thead>
       <tbody>
         @for (a of accounts(); track a.id) {
-          <tr>
-            <td style="font-weight:600">{{ a.name }}</td>
+          @let pinned = pinnedIds().has(a.id);
+          <tr [class.sap-row--pinned]="pinned">
+            <td>
+              <div class="sap-name">
+                <button
+                  type="button"
+                  class="sap-pin"
+                  [class.is-pinned]="pinned"
+                  [attr.aria-pressed]="pinned"
+                  [attr.aria-label]="pinned ? 'إلغاء تثبيت ' + a.name : 'تثبيت ' + a.name + ' أعلى القائمة'"
+                  [title]="pinned ? 'إلغاء التثبيت' : 'تثبيت أعلى القائمة'"
+                  (click)="togglePin(a)"
+                >
+                  <i class="fa-solid fa-thumbtack" aria-hidden="true"></i>
+                </button>
+                <span class="sap-name-text">{{ a.name }}</span>
+              </div>
+            </td>
             <td dir="ltr" style="font-size:11px;color:var(--txt2)">{{ a.phoneNumber || '—' }}</td>
-            <td style="font-size:11px;color:var(--txt2)">{{ a.representativeName || '—' }}</td>
+            <td>
+              <span class="sap-owner" [class.sap-owner--mgmt]="!a.representativeName">{{ ownerLabel(a) }}</span>
+            </td>
             <td
               style="font-weight:700"
               [style.color]="a.balance < 0 ? 'var(--re,#c0392b)' : 'var(--te)'"
@@ -72,10 +133,10 @@
               {{ a.balance | currencyAr: true }}
             </td>
             <td class="text-center">
-              <div class="d-flex gap-1 justify-content-center flex-wrap">
-                <button class="btn btn-sm btn-bl" (click)="openVoucher(a)" title="إضافة سند قبض/صرف">إضافة سند</button>
-                <button class="btn btn-sm" (click)="openStatement(a)" title="كشف حساب">كشف</button>
-                <button class="btn btn-sm" (click)="openEdit(a)" title="تعديل">تعديل</button>
+              <div class="row-actions">
+                <button type="button" class="btn btn-sm btn-bl" (click)="openVoucher(a)" title="إضافة سند قبض/صرف">+ سند</button>
+                <button type="button" class="btn btn-sm" (click)="openStatement(a)" title="كشف حساب">كشف</button>
+                <button type="button" class="btn btn-sm" (click)="openEdit(a)" title="تعديل">تعديل</button>
                 <button
                   type="button"
                   class="btn btn-sm btn-re d-inline-flex align-items-center gap-1"
@@ -97,7 +158,7 @@
               @if (loading()) {
                 جاري التحميل...
               } @else if (hasFilters()) {
-                لا توجد حسابات مطابقة للبحث.
+                لا توجد حسابات مطابقة للبحث أو المندوب المختار.
               } @else {
                 لا توجد حسابات فرعية بعد. ابدأ بإضافة حساب.
               }
@@ -109,7 +170,7 @@
         <tfoot>
           <tr>
             <td colspan="3" style="font-weight:700">إجمالي أرصدة الصفحة</td>
-            <td colspan="2" style="font-weight:700;color:var(--te)">
+            <td colspan="2" style="font-weight:700" [style.color]="pageBalance() < 0 ? 'var(--re,#c0392b)' : 'var(--te)'">
               {{ pageBalance() | currencyAr: true }}
             </td>
           </tr>

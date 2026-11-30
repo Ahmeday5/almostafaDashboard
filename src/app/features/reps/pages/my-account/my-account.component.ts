@@ -7,6 +7,8 @@ import {
 } from '@angular/core';
 import { RepStatementViewComponent } from '../../components/rep-statement-view/rep-statement-view.component';
 import { RepsService } from '../../services/reps.service';
+import { AuthService } from '../../../../core/services/auth.service';
+import { PERMISSIONS } from '../../../../core/constants/permissions.const';
 import { RepresentativeStatement } from '../../models/rep.model';
 
 /**
@@ -48,6 +50,7 @@ import { RepresentativeStatement } from '../../models/rep.model';
         [pageIndex]="pageIndex()"
         [pageSize]="pageSize()"
         [search]="search()"
+        [canOpenClient]="canOpenClient"
         (pageChange)="pageIndex.set($event)"
         (pageSizeChange)="onPageSize($event)"
         (searchChange)="onSearch($event)"
@@ -57,6 +60,7 @@ import { RepresentativeStatement } from '../../models/rep.model';
 })
 export class MyAccountComponent {
   private readonly service = inject(RepsService);
+  protected readonly canOpenClient = inject(AuthService).hasPermission(PERMISSIONS.clientsView);
 
   protected readonly statement = signal<RepresentativeStatement | null>(null);
   protected readonly loading = signal(false);

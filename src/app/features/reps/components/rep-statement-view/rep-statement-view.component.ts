@@ -5,6 +5,7 @@ import {
   input,
   output,
 } from '@angular/core';
+import { RouterLink } from '@angular/router';
 import { CurrencyArPipe } from '../../../../shared/pipes/currency-ar.pipe';
 import { DateArPipe } from '../../../../shared/pipes/date-ar.pipe';
 import {
@@ -14,7 +15,12 @@ import {
 import { PaginationComponent } from '../../../../shared/components/pagination/pagination.component';
 import { REP_STATUS_BADGE, REP_STATUS_LABELS } from '../../constants/rep-meta';
 import {
+  contractStatusBadge,
+  contractStatusLabel,
+} from '../../../contracts/constants/contract-status.const';
+import {
   RepStatementContractRow,
+  RepStatementContractsTotals,
   RepStatementRepresentative,
   RepStatementSummary,
   RepresentativeStatement,
@@ -25,12 +31,16 @@ import {
  * (`statement(id)`) and the representative's own page (`myStatement`).
  * Pure inputs/outputs — it never talks to a service, so both hosts stay
  * in control of fetching/paging and there's a single rendering to maintain.
+ *
+ * The contracts table is wide (18 columns): it scrolls horizontally inside
+ * its own frame with the client column pinned, and its totals row comes
+ * ready-made from the server (all matching contracts, cancelled excluded).
  */
 @Component({
   selector: 'app-rep-statement-view',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [CurrencyArPipe, DateArPipe, BadgeComponent, PaginationComponent],
+  imports: [RouterLink, CurrencyArPipe, DateArPipe, BadgeComponent, PaginationComponent],
   templateUrl: './rep-statement-view.component.html',
   styleUrl: './rep-statement-view.component.scss',
 })
@@ -40,6 +50,11 @@ export class RepStatementViewComponent {
   readonly pageIndex = input<number>(1);
   readonly pageSize = input<number>(10);
   readonly search = input<string>('');
+  /**
+   * Client names link to the client's account statement. Hosts enable it
+   * only when the viewer may open client accounts (`clients.view`).
+   */
+  readonly canOpenClient = input<boolean>(false);
 
   readonly pageChange = output<number>();
   readonly pageSizeChange = output<number>();
@@ -54,12 +69,21 @@ export class RepStatementViewComponent {
   protected readonly contracts = computed<RepStatementContractRow[]>(
     () => this.statement()?.contracts?.data ?? [],
   );
+  protected readonly totals = computed<RepStatementContractsTotals | null>(
+    () => this.statement()?.totals ?? null,
+  );
   protected readonly count = computed(
     () => this.statement()?.contracts?.count ?? 0,
   );
   protected readonly totalPages = computed(
     () => this.statement()?.contracts?.totalPages ?? 0,
   );
+
+  /** Table columns — drives the empty-state colspan. */
+  protected readonly columnCount = 18;
+
+  protected readonly contractStatusLabel = contractStatusLabel;
+  protected readonly contractBadge = contractStatusBadge;
 
   protected statusLabel(s: string): string {
     return REP_STATUS_LABELS[s as keyof typeof REP_STATUS_LABELS] ?? s;
@@ -68,13 +92,7 @@ export class RepStatementViewComponent {
     return REP_STATUS_BADGE[s as keyof typeof REP_STATUS_BADGE] ?? 'info';
   }
 
-  /** Maps a contract status to a badge tone (Active = ok, else neutral). */
-  protected contractBadge(s: string): BadgeType {
-    return s === 'Active' ? 'ok' : 'info';
-  }
-
-  /** Arabic label for a contract's status (shares the representative's map). */
-  protected contractStatusLabel(s: string): string {
-    return REP_STATUS_LABELS[s as keyof typeof REP_STATUS_LABELS] ?? s;
+  protected isCancelled(c: RepStatementContractRow): boolean {
+    return c.status === 'Cancelled';
   }
 }

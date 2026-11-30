@@ -1,0 +1,49 @@
+/* Receipt / payment segmented switch. */
+.sve-type {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  padding: 4px;
+  border: 1px solid var(--brd);
+  border-radius: var(--r, 8px);
+  background: var(--bg3);
+}
+
+.sve-type-opt {
+  border: 1px solid transparent;
+  border-radius: calc(var(--r, 8px) - 2px);
+  background: transparent;
+  color: var(--txt2);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 7px 10px;
+  cursor: pointer;
+  transition: background-color 0.12s, color 0.12s, border-color 0.12s;
+
+  &:disabled {
+    cursor: not-allowed;
+    opacity: 0.6;
+  }
+
+  &--receipt.is-active {
+    background: var(--gr-l);
+    border-color: var(--gr);
+    color: var(--gr);
+  }
+
+  &--payment.is-active {
+    background: var(--re-l);
+    border-color: var(--re);
+    color: var(--re);
+  }
+}
+
+.sve-type-hint {
+  margin-top: 6px;
+  padding: 6px 10px;
+  border-radius: var(--r, 8px);
+  background: var(--am-l);
+  color: var(--am);
+  font-size: 11px;
+}

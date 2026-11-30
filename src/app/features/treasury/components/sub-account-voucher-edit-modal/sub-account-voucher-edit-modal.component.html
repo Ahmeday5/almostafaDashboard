@@ -1,0 +1,104 @@
+<app-modal
+  [open]="open()"
+  size="md"
+  title="تعديل السند"
+  [closeOnBackdrop]="!submitting()"
+  [closeOnEsc]="!submitting()"
+  (closed)="close()"
+>
+  @if (voucher(); as v) {
+    <form [formGroup]="form" (ngSubmit)="submit()" novalidate autocomplete="off">
+      <div class="row g-2">
+        <div class="col-12">
+          <label class="form-label">نوع السند</label>
+          <div class="sve-type" role="radiogroup" aria-label="نوع السند">
+            @for (opt of typeOptions; track opt.value) {
+              <button
+                type="button"
+                role="radio"
+                class="sve-type-opt"
+                [class.sve-type-opt--receipt]="opt.value === VoucherType.Receipt"
+                [class.sve-type-opt--payment]="opt.value === VoucherType.Payment"
+                [class.is-active]="draftType() === opt.value"
+                [attr.aria-checked]="draftType() === opt.value"
+                [disabled]="submitting()"
+                (click)="selectType(opt.value)"
+              >
+                {{ opt.label }}
+              </button>
+            }
+          </div>
+          @if (typeChanged()) {
+            <div class="sve-type-hint" role="alert">
+              تغيير نوع السند سيعكس أثره على رصيد الحساب الفرعي ورصيد الخزنة،
+              وسيتغيّر رقم السند تبعاً للنوع الجديد.
+            </div>
+          }
+        </div>
+
+        <div class="col-12 col-sm-6">
+          <label class="form-label">المبلغ (ج.م)</label>
+          <input
+            type="number"
+            class="form-control"
+            min="0"
+            step="0.01"
+            formControlName="amount"
+            [class.is-invalid]="isInvalid('amount')"
+          />
+          <app-form-error [control]="form.controls.amount" label="المبلغ" />
+        </div>
+
+        <div class="col-12 col-sm-6">
+          <label class="form-label">التاريخ</label>
+          <input
+            type="date"
+            class="form-control"
+            formControlName="date"
+            [class.is-invalid]="isInvalid('date')"
+          />
+          <app-form-error [control]="form.controls.date" label="التاريخ" />
+        </div>
+
+        <div class="col-12">
+          <label class="form-label">الخزينة</label>
+          <select
+            class="form-select"
+            formControlName="treasuryId"
+            [class.is-invalid]="isInvalid('treasuryId')"
+          >
+            <option [ngValue]="null">-- اختر الخزينة --</option>
+            @for (t of treasuries(); track t.id) {
+              <option [ngValue]="t.id">{{ t.name }}</option>
+            }
+          </select>
+          <app-form-error [control]="form.controls.treasuryId" label="الخزينة" />
+        </div>
+
+        <div class="col-12">
+          <label class="form-label">ملاحظات</label>
+          <textarea class="form-control" rows="2" formControlName="notes"></textarea>
+        </div>
+      </div>
+
+      @if (serverError(); as msg) {
+        <div class="alert alert-danger mt-3 mb-0" role="alert" style="font-size:11px;">{{ msg }}</div>
+      }
+    </form>
+  }
+
+  <ng-container modal-footer>
+    <button type="button" class="btn" [disabled]="submitting()" (click)="close()">إلغاء</button>
+    <button
+      type="button"
+      class="btn btn-bl d-inline-flex align-items-center gap-2"
+      [disabled]="submitting()"
+      (click)="submit()"
+    >
+      @if (submitting()) {
+        <span class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span>
+      }
+      <span>{{ submitting() ? 'جارٍ الحفظ...' : 'حفظ التعديلات' }}</span>
+    </button>
+  </ng-container>
+</app-modal>

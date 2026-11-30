@@ -8,6 +8,10 @@ import {
   signal,
   untracked,
 } from '@angular/core';
+import {
+  contractStatusBadge,
+  contractStatusLabel,
+} from '../../../contracts/constants/contract-status.const';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterModule } from '@angular/router';
 import { Subscription } from 'rxjs';
@@ -40,10 +44,7 @@ import {
 } from '../../components/payment-receipt-modal/payment-receipt-modal.component';
 import { DashboardClient } from '../../models/dashboard-client.model';
 import { LookupItem } from '../../../../core/models/lookup.model';
-import {
-  BadgeComponent,
-  BadgeType,
-} from '../../../../shared/components/badge/badge.component';
+import { BadgeComponent } from '../../../../shared/components/badge/badge.component';
 import { ModalComponent } from '../../../../shared/components/modal/modal.component';
 import { PaginationComponent } from '../../../../shared/components/pagination/pagination.component';
 import {
@@ -909,30 +910,8 @@ export class StatementComponent {
     return map[freq] ?? freq;
   }
 
-  protected contractStatusLabel(status: string): string {
-    const map: Record<string, string> = {
-      Active: 'ساري',
-      Completed: 'مكتمل',
-      Defaulted: 'متعثر',
-      Cancelled: 'ملغي',
-    };
-    return map[status] ?? status;
-  }
-
-  protected contractStatusBadge(status: string): BadgeType {
-    switch (status) {
-      case 'Active':
-        return 'info';
-      case 'Completed':
-        return 'ok';
-      case 'Defaulted':
-        return 'bad';
-      case 'Cancelled':
-        return 'warn';
-      default:
-        return 'info';
-    }
-  }
+  protected readonly contractStatusLabel = contractStatusLabel;
+  protected readonly contractStatusBadge = contractStatusBadge;
 
   protected formatDate(value: string | null | undefined): string {
     if (!value) return '—';
