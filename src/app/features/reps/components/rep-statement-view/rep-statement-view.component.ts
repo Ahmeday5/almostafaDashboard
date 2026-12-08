@@ -79,8 +79,11 @@ export class RepStatementViewComponent {
     () => this.statement()?.contracts?.totalPages ?? 0,
   );
 
+  /** "الإدارة" (id 0) owns no commission, so its commission fields are hidden. */
+  protected readonly isManagement = computed(() => this.rep()?.id === 0);
+
   /** Table columns — drives the empty-state colspan. */
-  protected readonly columnCount = 18;
+  protected readonly columnCount = computed(() => (this.isManagement() ? 16 : 18));
 
   protected readonly contractStatusLabel = contractStatusLabel;
   protected readonly contractBadge = contractStatusBadge;

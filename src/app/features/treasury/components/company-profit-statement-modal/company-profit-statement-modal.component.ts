@@ -13,7 +13,6 @@ import {
 import { ModalComponent } from '../../../../shared/components/modal/modal.component';
 import { PaginationComponent } from '../../../../shared/components/pagination/pagination.component';
 import { BadgeComponent } from '../../../../shared/components/badge/badge.component';
-import { VoucherNumberComponent } from '../../../../shared/components/voucher-number/voucher-number.component';
 import { CurrencyArPipe } from '../../../../shared/pipes/currency-ar.pipe';
 import { DateArPipe } from '../../../../shared/pipes/date-ar.pipe';
 import { AmountArPipe } from '../../../../shared/pipes/amount-ar.pipe';
@@ -55,7 +54,6 @@ const DIFFERENCE_TOLERANCE = 0.005;
     ModalComponent,
     PaginationComponent,
     BadgeComponent,
-    VoucherNumberComponent,
     CompanyBalanceModalComponent,
     CurrencyArPipe,
     AmountArPipe,

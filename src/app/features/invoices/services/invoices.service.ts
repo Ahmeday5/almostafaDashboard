@@ -198,6 +198,7 @@ export class InvoicesService {
       search: filters.search ?? '',
       status: filters.status ?? '',
       supplierId: filters.supplierId ?? '',
+      representativeId: filters.representativeId ?? '',
     };
   }
 }

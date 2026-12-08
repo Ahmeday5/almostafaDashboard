@@ -29,6 +29,18 @@ export interface PrintColumn<T> {
   readonly bold?: boolean;
 }
 
+/**
+ * "رقم السند" printed as a 1-based running number over `rows` — display only;
+ * the server's voucher number stays the record's real identifier.
+ */
+export function serialColumn<T extends object>(
+  rows: readonly T[],
+  header = 'رقم السند',
+): PrintColumn<T> {
+  const serial = new Map<T, number>(rows.map((row, i) => [row, i + 1]));
+  return { key: (row) => serial.get(row) ?? '', header, align: 'center' };
+}
+
 /** Optional totals row appended below the table body. */
 export interface PrintTotals {
   /** Label cell text (defaults to "الإجمالي"). */

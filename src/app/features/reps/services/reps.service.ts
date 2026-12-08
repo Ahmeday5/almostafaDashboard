@@ -71,10 +71,12 @@ export class RepsService {
    * Lightweight `{id,name}` list for the "representative" picker. The
    * backend scopes it by role (an Admin gets everyone; a Representative
    * gets only themselves) so the result is used verbatim.
+   * `includeManagement` prepends `{ id: 0, name: 'الإدارة' }` (admin only).
    */
-  lookup(): Observable<LookupItem[]> {
+  lookup(includeManagement = false): Observable<LookupItem[]> {
     return this.api
       .get<unknown>(API_ENDPOINTS.representatives.lookup, {
+        params: includeManagement ? { includeManagement: true } : undefined,
         context: withCache({ ttlMs: REPS_LOOKUP_TTL_MS }),
       })
       .pipe(toList<LookupItem>());

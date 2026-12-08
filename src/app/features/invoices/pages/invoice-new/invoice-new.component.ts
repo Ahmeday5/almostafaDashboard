@@ -25,7 +25,9 @@ import {
 import { ToastService } from '../../../../core/services/toast.service';
 import { ApiError } from '../../../../core/models/api-response.model';
 import { InvoicesService } from '../../services/invoices.service';
+import { Observable } from 'rxjs';
 import {
+  CreateDirectPurchaseInvoicePayload,
   CreatePurchaseInvoicePayload,
   PurchaseInvoice,
   UpdatePurchaseInvoicePayload,
@@ -34,6 +36,7 @@ import { WarehouseService } from '../../../warehouse/services/warehouse.service'
 import { ProductsService } from '../../../products/services/products.service';
 import { SuppliersService } from '../../../suppliers/services/suppliers.service';
 import { TreasuryService } from '../../../treasury/services/treasury.service';
+import { RepsService } from '../../../reps/services/reps.service';
 import { LookupItem } from '../../../../core/models/lookup.model';
 import { AuthService } from '../../../../core/services/auth.service';
 import { PERMISSIONS } from '../../../../core/constants/permissions.const';
@@ -42,6 +45,10 @@ import { Product } from '../../../products/models/product.model';
 
 interface LineFormShape {
   productId: FormControl<number>;
+  /** Free-text item name — manual mode, or a typed item in warehouse mode. */
+  productName: FormControl<string>;
+  /** Warehouse mode: the item is typed by name instead of picked (`productId: 0`). */
+  customName: FormControl<boolean>;
   unitPrice: FormControl<number>;
   quantity: FormControl<number>;
   discountAmount: FormControl<number>;
@@ -49,11 +56,14 @@ interface LineFormShape {
 }
 
 /**
- * Tax is currently disabled business-wide: the rate is pinned to 0 and the
- * input is non-editable. Kept as a single constant so re-enabling it later
- * is a one-line change.
+ * `warehouse`: items picked from the catalogue and posted to a warehouse.
+ * `manual`: free-text items with no warehouse (the server's "direct"
+ * invoice) — always final, never touches inventory.
  */
-const FIXED_TAX_RATE = 0;
+export type InvoiceMode = 'warehouse' | 'manual';
+
+/** Smallest accepted quantity — fractional quantities are allowed. */
+const MIN_QUANTITY = 0.001;
 
 @Component({
   selector: 'app-invoice-new',
@@ -75,6 +85,7 @@ export class InvoiceNewComponent implements OnInit {
   private readonly warehouseService = inject(WarehouseService);
   private readonly productsService  = inject(ProductsService);
   private readonly treasuryService  = inject(TreasuryService);
+  private readonly repsService      = inject(RepsService);
   private readonly toast            = inject(ToastService);
   private readonly router           = inject(Router);
   private readonly route            = inject(ActivatedRoute);
@@ -96,6 +107,16 @@ export class InvoiceNewComponent implements OnInit {
   protected readonly isEdit = computed(() => this.editId() !== null);
   /** True while the existing invoice is being fetched for edit prefill. */
   protected readonly loadingInvoice = signal(false);
+
+  protected readonly mode = signal<InvoiceMode>('warehouse');
+  protected readonly isManual = computed(() => this.mode() === 'manual');
+
+  /** Only an admin picks the invoice owner; a representative's is always their own. */
+  protected readonly canPickRepresentative = computed(
+    () => this.auth.currentUser()?.role !== 'Representative',
+  );
+  /** Includes "الإدارة" (id 0). */
+  protected readonly representativeOptions = signal<SearchableSelectOption[]>([]);
 
   // ── data ──
   protected readonly suppliers  = signal<LookupItem[]>([]);
@@ -144,11 +165,8 @@ export class InvoiceNewComponent implements OnInit {
     warehouseId:  [0, [Validators.required, Validators.min(1)]],
     treasuryId:   [0, [Validators.required, Validators.min(1)]],
     invoiceDate:  [this.todayISO(), [Validators.required]],
-    dueDate:      [this.plusDaysISO(30), [Validators.required]],
-    // Disabled + pinned to 0: tax is turned off business-wide. A disabled
-    // control is excluded from validity and from user input, but its value
-    // is still emitted by `getRawValue()` for the payload.
-    taxRatePercent: [{ value: FIXED_TAX_RATE, disabled: true }, []],
+    /** Invoice owner: `0` = "الإدارة". Sent only when the user is an admin. */
+    representativeId: [0],
     paidAmount:   [0, [Validators.required, Validators.min(0)]],
     notes:        [''],
     autoPostInventory: [true],
@@ -174,10 +192,6 @@ export class InvoiceNewComponent implements OnInit {
     this.form.controls.paidAmount.valueChanges,
     { initialValue: this.form.controls.paidAmount.value },
   );
-  protected readonly taxRateSig = toSignal(
-    this.form.controls.taxRatePercent.valueChanges,
-    { initialValue: this.form.controls.taxRatePercent.value },
-  );
 
   // ── computed summary ──
   protected readonly subtotal = computed(() => {
@@ -200,14 +214,7 @@ export class InvoiceNewComponent implements OnInit {
     Math.max(0, this.subtotal() - this.discountAmount()),
   );
 
-  protected readonly taxAmount = computed(() => {
-    const rate = Number(this.taxRateSig()) || 0;
-    return this.afterDiscount() * (rate / 100);
-  });
-
-  protected readonly grandTotal = computed(() =>
-    this.afterDiscount() + this.taxAmount(),
-  );
+  protected readonly grandTotal = this.afterDiscount;
 
   protected readonly remaining = computed(() =>
     Math.max(0, this.grandTotal() - (Number(this.paidAmountSig()) || 0)),
@@ -239,6 +246,13 @@ export class InvoiceNewComponent implements OnInit {
       next: (p) => this.products.set(p ?? []),
       error: () => this.products.set([]),
     });
+    if (this.canPickRepresentative()) {
+      this.repsService.lookup(true).subscribe({
+        next: (reps) =>
+          this.representativeOptions.set(reps.map((r) => ({ value: r.id, label: r.name }))),
+        error: () => this.representativeOptions.set([]),
+      });
+    }
     this.treasuryService.lookup().subscribe({
       next: (t) => {
         this.treasuries.set(t ?? []);
@@ -261,9 +275,8 @@ export class InvoiceNewComponent implements OnInit {
       },
     });
 
-    // `paidAmount` and `taxRatePercent` flow into the summary via the
-    // `paidAmountSig` / `taxRateSig` signals at the top of the class —
-    // no manual subscription needed. `linesTick` covers the FormArray
+    // `paidAmount` flows into the summary via the `paidAmountSig` signal at
+    // the top of the class — no manual subscription needed. `linesTick` covers the FormArray
     // (which has no signal equivalent) via `onLineFieldChange`.
 
     if (this.isEdit()) {
@@ -285,27 +298,22 @@ export class InvoiceNewComponent implements OnInit {
         // submit a fake warehouse of `0` on save. The invoices list already
         // hides this page's "تعديل" button for direct invoices, but that's
         // UI-only, so guard the data path itself too.
-        if (inv.isDirect) {
-          this.loadingInvoice.set(false);
-          this.toast.error('هذه فاتورة مباشرة ولا يمكن تعديلها من هذه الصفحة');
-          this.router.navigate(['/invoices', id]);
-          return;
-        }
+        this.setMode(inv.isDirect ? 'manual' : 'warehouse');
 
         this.form.patchValue({
           supplierId: inv.supplierId,
           warehouseId: inv.warehouseId ?? 0,
           treasuryId: inv.treasuryId ?? 0,
           invoiceDate: this.isoToDateInput(inv.invoiceDate),
-          dueDate: this.isoToDateInput(inv.dueDate),
+          representativeId: inv.representativeId ?? 0,
           paidAmount: inv.paidAmount ?? 0,
           notes: inv.notes ?? '',
         });
 
         this.items.clear();
         for (const line of inv.items ?? []) {
-          if (line.productId == null) continue;
-          this.registerLine(this.createLineGroup({ ...line, productId: line.productId }));
+          if (!inv.isDirect && line.productId == null) continue;
+          this.registerLine(this.createLineGroup(line));
         }
         if (this.items.length === 0) this.addLine();
 
@@ -320,6 +328,32 @@ export class InvoiceNewComponent implements OnInit {
     });
   }
 
+  // ─────────── mode ───────────
+
+  /** Switches between catalogue (warehouse) and free-text (manual) items. */
+  protected setMode(mode: InvoiceMode): void {
+    if (this.mode() === mode) return;
+    this.mode.set(mode);
+    const warehouse = this.form.controls.warehouseId;
+    warehouse.setValidators(mode === 'manual' ? [] : [Validators.required, Validators.min(1)]);
+    warehouse.updateValueAndValidity();
+    for (const line of this.items.controls) this.applyLineMode(line);
+  }
+
+  /** Requires the picked product or the typed name, per the mode and the line. */
+  private applyLineMode(line: FormGroup<LineFormShape>): void {
+    const { productId, productName, customName } = line.controls;
+    if (this.isManual() || customName.value) {
+      productId.clearValidators();
+      productName.setValidators([Validators.required, Validators.maxLength(200)]);
+    } else {
+      productId.setValidators([Validators.required, Validators.min(1)]);
+      productName.clearValidators();
+    }
+    productId.updateValueAndValidity();
+    productName.updateValueAndValidity();
+  }
+
   // ─────────── line management ───────────
 
   protected addLine(): void {
@@ -328,16 +362,19 @@ export class InvoiceNewComponent implements OnInit {
 
   /** Builds a line group, optionally prefilled from an existing invoice line. */
   private createLineGroup(line?: {
-    productId: number;
+    productId: number | null;
+    productName?: string;
     unitPrice: number;
     quantity: number;
     discountAmount: number;
     notes?: string | null;
   }): FormGroup<LineFormShape> {
     return this.fb.group<LineFormShape>({
-      productId:      this.fb.nonNullable.control(line?.productId ?? 0, [Validators.required, Validators.min(1)]),
+      productId:      this.fb.nonNullable.control(line?.productId ?? 0),
+      productName:    this.fb.nonNullable.control(line?.productName ?? ''),
+      customName:     this.fb.nonNullable.control(false),
       unitPrice:      this.fb.nonNullable.control(line?.unitPrice ?? 0, [Validators.required, Validators.min(0)]),
-      quantity:       this.fb.nonNullable.control(line?.quantity ?? 1, [Validators.required, Validators.min(1)]),
+      quantity:       this.fb.nonNullable.control(line?.quantity ?? 1, [Validators.required, Validators.min(MIN_QUANTITY)]),
       // Upper bound (quantity*unitPrice) is enforced per-line in `onLineFieldChange`
       // rather than as a static validator, since it depends on the line's own values.
       discountAmount: this.fb.nonNullable.control(line?.discountAmount ?? 0, [Validators.required, Validators.min(0)]),
@@ -353,6 +390,7 @@ export class InvoiceNewComponent implements OnInit {
    * never get their unit price clobbered.
    */
   private registerLine(group: FormGroup<LineFormShape>): void {
+    this.applyLineMode(group);
     group.controls.productId.valueChanges
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe(() => this.onProductChange(group));
@@ -425,6 +463,26 @@ export class InvoiceNewComponent implements OnInit {
     this.linesTick.update((v) => v + 1);
   }
 
+  protected onLineNameChange(idx: number, value: string): void {
+    this.items.at(idx).controls.productName.setValue(value);
+  }
+
+  /** Warehouse mode: switch a line between a catalogue item and a typed name. */
+  protected toggleCustomName(idx: number): void {
+    const line = this.items.at(idx);
+    const custom = !line.controls.customName.value;
+    line.controls.customName.setValue(custom);
+    if (custom) line.controls.productId.setValue(0, { emitEvent: false });
+    else line.controls.productName.setValue('');
+    this.applyLineMode(line);
+    this.linesTick.update((v) => v + 1);
+  }
+
+  protected readonly hasCustomLine = computed(() => {
+    this.linesTick();
+    return !this.isManual() && this.items.controls.some((l) => l.controls.customName.value);
+  });
+
   protected onLineNotesChange(idx: number, value: string): void {
     this.items.at(idx).controls.notes.setValue(value);
   }
@@ -490,36 +548,16 @@ export class InvoiceNewComponent implements OnInit {
     }
 
     const raw = this.form.getRawValue();
-
-    const payload: CreatePurchaseInvoicePayload = {
-      supplierId:        Number(raw.supplierId),
-      warehouseId:       Number(raw.warehouseId),
-      invoiceDate:       this.toIso(raw.invoiceDate),
-      dueDate:           this.toIso(raw.dueDate),
-      // Tax is disabled business-wide — always sent as a fixed 0.
-      taxRatePercent:    FIXED_TAX_RATE,
-      paidAmount:        Number(raw.paidAmount) || 0,
-      treasuryId:        Number(raw.treasuryId) || null,
-      isDraft:           asDraft,
-      autoPostInventory: !!raw.autoPostInventory,
-      notes:             (raw.notes ?? '').trim(),
-      items: raw.items.map((line) => ({
-        productId:      Number(line.productId),
-        quantity:       Number(line.quantity) || 0,
-        unitPrice:      Number(line.unitPrice) || 0,
-        discountAmount: Number(line.discountAmount) || 0,
-        notes:          (line.notes ?? '').trim() || undefined,
-      })),
-    };
+    const invoiceDate = this.toIso(raw.invoiceDate);
 
     this.serverError.set(null);
     if (asDraft) this.savingDraft.set(true);
     else this.savingFinal.set(true);
 
     const editId = this.editId();
-    const request$ = editId
-      ? this.svc.update(editId, payload as UpdatePurchaseInvoicePayload)
-      : this.svc.create(payload);
+    const request$ = this.isManual()
+      ? this.directRequest(editId, invoiceDate)
+      : this.warehouseRequest(editId, invoiceDate, asDraft);
 
     request$.subscribe({
       next: (res: PurchaseInvoice) => {
@@ -544,16 +582,73 @@ export class InvoiceNewComponent implements OnInit {
     });
   }
 
+  private warehouseRequest(
+    editId: number | null,
+    invoiceDate: string,
+    asDraft: boolean,
+  ): Observable<PurchaseInvoice> {
+    const raw = this.form.getRawValue();
+    const payload: CreatePurchaseInvoicePayload = {
+      supplierId:        Number(raw.supplierId),
+      warehouseId:       Number(raw.warehouseId),
+      invoiceDate,
+      representativeId:  this.representativePayload(),
+      paidAmount:        Number(raw.paidAmount) || 0,
+      treasuryId:        Number(raw.treasuryId) || null,
+      isDraft:           asDraft,
+      autoPostInventory: !!raw.autoPostInventory,
+      notes:             (raw.notes ?? '').trim(),
+      items: raw.items.map((line) => ({
+        ...(line.customName
+          ? { productId: 0, productName: line.productName.trim() }
+          : { productId: Number(line.productId) }),
+        quantity:       Number(line.quantity) || 0,
+        unitPrice:      Number(line.unitPrice) || 0,
+        discountAmount: Number(line.discountAmount) || 0,
+        notes:          (line.notes ?? '').trim() || undefined,
+      })),
+    };
+    return editId
+      ? this.svc.update(editId, payload as UpdatePurchaseInvoicePayload)
+      : this.svc.create(payload);
+  }
+
+  /** Free-text items, no warehouse — the server's always-final direct invoice. */
+  private directRequest(
+    editId: number | null,
+    invoiceDate: string,
+  ): Observable<PurchaseInvoice> {
+    const raw = this.form.getRawValue();
+    const payload: CreateDirectPurchaseInvoicePayload = {
+      supplierId:     Number(raw.supplierId),
+      invoiceDate,
+      representativeId: this.representativePayload(),
+      paidAmount:     Number(raw.paidAmount) || 0,
+      treasuryId:     Number(raw.treasuryId) || null,
+      notes:          (raw.notes ?? '').trim() || null,
+      items: raw.items.map((line) => ({
+        productName:    line.productName.trim(),
+        quantity:       Number(line.quantity) || 0,
+        unitPrice:      Number(line.unitPrice) || 0,
+        discountAmount: Number(line.discountAmount) || 0,
+        notes:          (line.notes ?? '').trim() || null,
+      })),
+    };
+    return editId
+      ? this.svc.updateDirect(editId, payload)
+      : this.svc.createDirect(payload);
+  }
+
   // ─────────── helpers ───────────
+
+  /** Admin: the picked owner (`0` = "الإدارة"). A representative never sends it. */
+  private representativePayload(): number | undefined {
+    if (!this.canPickRepresentative()) return undefined;
+    return Number(this.form.controls.representativeId.value) || 0;
+  }
 
   private todayISO(): string {
     return new Date().toISOString().slice(0, 10);
-  }
-
-  private plusDaysISO(days: number): string {
-    const d = new Date();
-    d.setDate(d.getDate() + days);
-    return d.toISOString().slice(0, 10);
   }
 
   /** Converts a `YYYY-MM-DD` value to a midday-UTC ISO string. */

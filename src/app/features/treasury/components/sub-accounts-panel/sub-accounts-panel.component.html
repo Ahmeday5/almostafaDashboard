@@ -55,7 +55,7 @@
           (change)="onRepresentativeChange($any($event.target).value)"
           aria-label="تصفية حسب المندوب"
         >
-          <option value="" [selected]="representativeId() == null">كل المناديب</option>
+          <option value="" [selected]="representativeId() == null">الكل</option>
           @for (r of repsLookup(); track r.id) {
             <option [value]="r.id" [selected]="r.id === representativeId()">{{ r.name }}</option>
           }
@@ -197,7 +197,7 @@
   [open]="formOpen()"
   [mode]="formMode()"
   [account]="formAccount()"
-  [representatives]="repsLookup()"
+  [representatives]="formRepsLookup()"
   (closed)="closeForm()"
   (saved)="onSaved($event)"
 />

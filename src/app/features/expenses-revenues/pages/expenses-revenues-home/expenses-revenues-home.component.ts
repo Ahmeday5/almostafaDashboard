@@ -73,6 +73,10 @@ export class ExpensesRevenuesHomeComponent {
   protected readonly representativeOptions = signal<
     { value: number | string; label: string }[]
   >([]);
+  /** Forms already offer "الإدارة" as their empty choice, so drop the id-0 entry. */
+  protected readonly formRepresentativeOptions = computed(() =>
+    this.representativeOptions().filter((o) => o.value !== 0),
+  );
 
   // ── expenses state ──
   protected readonly expenses = signal<ExpenseDto[]>([]);
@@ -109,10 +113,10 @@ export class ExpensesRevenuesHomeComponent {
   protected readonly deletingRevenueId = signal<number | null>(null);
 
   protected readonly expensesHasFilters = computed(
-    () => !!this.expensesTreasuryFilter() || !!this.expensesRepresentativeFilter() || !!this.expensesFrom() || !!this.expensesTo(),
+    () => !!this.expensesTreasuryFilter() || this.expensesRepresentativeFilter() !== '' || !!this.expensesFrom() || !!this.expensesTo(),
   );
   protected readonly revenuesHasFilters = computed(
-    () => !!this.revenuesTreasuryFilter() || !!this.revenuesRepresentativeFilter() || !!this.revenuesFrom() || !!this.revenuesTo(),
+    () => !!this.revenuesTreasuryFilter() || this.revenuesRepresentativeFilter() !== '' || !!this.revenuesFrom() || !!this.revenuesTo(),
   );
 
   private readonly expensesTrigger = computed(() => ({
@@ -164,7 +168,7 @@ export class ExpensesRevenuesHomeComponent {
       error: () => {},
     });
 
-    this.repsService.lookup().subscribe({
+    this.repsService.lookup(true).subscribe({
       next: (items) =>
         this.representativeOptions.set(
           items.map((r) => ({ value: r.id, label: r.name })),

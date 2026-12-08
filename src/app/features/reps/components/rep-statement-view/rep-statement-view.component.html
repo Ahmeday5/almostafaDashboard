@@ -8,10 +8,12 @@
           {{ r.fullName }}
           <app-badge [text]="statusLabel(r.status)" [type]="statusBadge(r.status)" />
         </div>
-        <div class="rs-head-meta">
-          <span dir="ltr">{{ r.phoneNumber }}</span>
-          <span>نسبة الربح: {{ r.profitRatePercent }}%</span>
-        </div>
+        @if (!isManagement()) {
+          <div class="rs-head-meta">
+            <span dir="ltr">{{ r.phoneNumber }}</span>
+            <span>نسبة الربح: {{ r.profitRatePercent }}%</span>
+          </div>
+        }
       </div>
       <div class="rs-balance" [class.rs-balance--neg]="r.treasuryBalance < 0">
         <div class="rs-balance-label">رصيد الخزنة</div>
@@ -40,26 +42,28 @@
             {{ s.totalProfit | currencyAr: true }}
           </span>
         </div>
-        <div class="rs-cell">
-          <span class="rs-cell-l">إجمالي العمولة</span>
-          <span class="rs-cell-v">{{ s.totalCommission | currencyAr: true }}</span>
-        </div>
-        <div class="rs-cell">
-          <span class="rs-cell-l">المدفوع منها</span>
-          <span class="rs-cell-v">{{ s.paidCommission | currencyAr: true }}</span>
-        </div>
-        <div class="rs-cell">
-          <span class="rs-cell-l">العمولة المتبقية</span>
-          <span class="rs-cell-v rs-neg">{{ s.outstandingCommission | currencyAr: true }}</span>
-        </div>
-        <div class="rs-cell">
-          <span class="rs-cell-l">عمولة الإيرادات</span>
-          <span class="rs-cell-v">{{ s.revenueCommission | currencyAr: true }}</span>
-        </div>
-        <div class="rs-cell">
-          <span class="rs-cell-l">عمولة المصروفات</span>
-          <span class="rs-cell-v">{{ s.expenseCommission | currencyAr: true }}</span>
-        </div>
+        @if (!isManagement()) {
+          <div class="rs-cell">
+            <span class="rs-cell-l">إجمالي العمولة</span>
+            <span class="rs-cell-v">{{ s.totalCommission | currencyAr: true }}</span>
+          </div>
+          <div class="rs-cell">
+            <span class="rs-cell-l">المدفوع منها</span>
+            <span class="rs-cell-v">{{ s.paidCommission | currencyAr: true }}</span>
+          </div>
+          <div class="rs-cell">
+            <span class="rs-cell-l">العمولة المتبقية</span>
+            <span class="rs-cell-v rs-neg">{{ s.outstandingCommission | currencyAr: true }}</span>
+          </div>
+          <div class="rs-cell">
+            <span class="rs-cell-l">عمولة الإيرادات</span>
+            <span class="rs-cell-v">{{ s.revenueCommission | currencyAr: true }}</span>
+          </div>
+          <div class="rs-cell">
+            <span class="rs-cell-l">عمولة المصروفات</span>
+            <span class="rs-cell-v">{{ s.expenseCommission | currencyAr: true }}</span>
+          </div>
+        }
         <div class="rs-cell">
           <span class="rs-cell-l">أول / آخر عقد</span>
           <span class="rs-cell-v">
@@ -102,8 +106,10 @@
             <th>الربح</th>
             <th>الربح المحصل</th>
             <th>الربح الباقي</th>
-            <th>نسبة المندوب</th>
-            <th>العمولة المستحقة</th>
+            @if (!isManagement()) {
+              <th>نسبة المندوب</th>
+              <th>العمولة المستحقة</th>
+            }
             <th>الحالة</th>
             <th>تاريخ البيع</th>
           </tr>
@@ -143,17 +149,19 @@
               <td class="rs-num rs-strong" [class.rs-neg]="c.profit < 0">{{ c.profit | currencyAr: true }}</td>
               <td class="rs-num" [class.rs-neg]="c.collectedProfit < 0">{{ c.collectedProfit | currencyAr: true }}</td>
               <td class="rs-num" [class.rs-neg]="c.remainingProfit < 0">{{ c.remainingProfit | currencyAr: true }}</td>
-              <td class="rs-num">{{ c.representativeCommission | currencyAr: true }}</td>
-              <td class="rs-num rs-strong">{{ c.commission | currencyAr: true }}</td>
+              @if (!isManagement()) {
+                <td class="rs-num">{{ c.representativeCommission | currencyAr: true }}</td>
+                <td class="rs-num rs-strong">{{ c.commission | currencyAr: true }}</td>
+              }
               <td class="rs-status"><app-badge [text]="contractStatusLabel(c.status)" [type]="contractBadge(c.status)" /></td>
               <td class="trf-date">{{ c.dateOfSale | dateAr: 'short' }}</td>
             </tr>
           } @empty {
             <tr>
-              <td [attr.colspan]="columnCount" class="text-center py-4" style="color:var(--txt3);font-size:12px">
+              <td [attr.colspan]="columnCount()" class="text-center py-4" style="color:var(--txt3);font-size:12px">
                 @if (loading()) { جاري التحميل... }
                 @else if (search().trim()) { لا توجد عقود مطابقة للبحث. }
-                @else { لا توجد عقود لهذا المندوب. }
+                @else { لا توجد عقود. }
               </td>
             </tr>
           }
@@ -178,8 +186,10 @@
               <td class="rs-num" [class.rs-neg]="t.profit < 0">{{ t.profit | currencyAr: true }}</td>
               <td class="rs-num" [class.rs-neg]="t.collectedProfit < 0">{{ t.collectedProfit | currencyAr: true }}</td>
               <td class="rs-num" [class.rs-neg]="t.remainingProfit < 0">{{ t.remainingProfit | currencyAr: true }}</td>
-              <td class="rs-num">{{ t.representativeCommission | currencyAr: true }}</td>
-              <td class="rs-num">{{ t.commission | currencyAr: true }}</td>
+              @if (!isManagement()) {
+                <td class="rs-num">{{ t.representativeCommission | currencyAr: true }}</td>
+                <td class="rs-num">{{ t.commission | currencyAr: true }}</td>
+              }
               <td></td>
               <td></td>
             </tr>

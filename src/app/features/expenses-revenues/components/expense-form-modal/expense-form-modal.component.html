@@ -40,11 +40,11 @@
       </div>
 
       <div class="col-12">
-        <label class="form-label">المندوب</label>
+        <label class="form-label">تابع لـ <span class="text-muted" style="font-size:11px">(الإدارة أو أحد المناديب)</span></label>
         <app-searchable-select
           formControlName="representativeId"
           [options]="representatives()"
-          placeholder="بدون مندوب"
+          placeholder="الإدارة"
           searchPlaceholder="ابحث باسم المندوب…"
         />
         @if (hasRepresentative()) {

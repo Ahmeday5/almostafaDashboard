@@ -52,7 +52,7 @@
           [ngModel]="expensesRepresentativeFilter()"
           [ngModelOptions]="{ standalone: true }"
           [options]="representativeOptions()"
-          placeholder="كل المناديب"
+          placeholder="الكل"
           searchPlaceholder="ابحث باسم المندوب…"
           (ngModelChange)="onExpensesRepresentativeChange($event)"
         />
@@ -121,7 +121,7 @@
           <td style="font-weight:600">{{ (expensesPageIndex() - 1) * expensesPageSize() + i + 1 }}</td>
           <td style="color:var(--re)">{{ row.amount | currencyAr: true }}</td>
           <td>{{ row.treasuryName }}</td>
-          <td>{{ row.representativeName || '—' }}</td>
+          <td>{{ row.representativeName || 'الإدارة' }}</td>
           <td>{{ row.date | dateAr: 'short' }}</td>
           <td>{{ row.notes || '—' }}</td>
           <td>
@@ -191,7 +191,7 @@
           [ngModel]="revenuesRepresentativeFilter()"
           [ngModelOptions]="{ standalone: true }"
           [options]="representativeOptions()"
-          placeholder="كل المناديب"
+          placeholder="الكل"
           searchPlaceholder="ابحث باسم المندوب…"
           (ngModelChange)="onRevenuesRepresentativeChange($event)"
         />
@@ -260,7 +260,7 @@
           <td style="font-weight:600">{{ (revenuesPageIndex() - 1) * revenuesPageSize() + i + 1 }}</td>
           <td style="color:var(--gr)">{{ row.amount | currencyAr: true }}</td>
           <td>{{ row.treasuryName }}</td>
-          <td>{{ row.representativeName || '—' }}</td>
+          <td>{{ row.representativeName || 'الإدارة' }}</td>
           <td>{{ row.date | dateAr: 'short' }}</td>
           <td>{{ row.notes || '—' }}</td>
           <td>
@@ -308,7 +308,7 @@
   [mode]="expenseModalMode()"
   [expense]="expenseBeingEdited()"
   [treasuries]="treasuryOptions()"
-  [representatives]="representativeOptions()"
+  [representatives]="formRepresentativeOptions()"
   (closed)="closeExpenseForm()"
   (saved)="onExpenseSaved()"
 />
@@ -318,7 +318,7 @@
   [mode]="revenueModalMode()"
   [revenue]="revenueBeingEdited()"
   [treasuries]="treasuryOptions()"
-  [representatives]="representativeOptions()"
+  [representatives]="formRepresentativeOptions()"
   (closed)="closeRevenueForm()"
   (saved)="onRevenueSaved()"
 />

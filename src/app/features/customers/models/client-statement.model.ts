@@ -67,8 +67,8 @@ export interface ClientContractsResponse {
 export interface ClientContractsQuery {
   pageIndex?: number;
   pageSize?: number;
-  /** Partial, case-insensitive match against the contract's representative name. */
-  representativeName?: string;
+  /** Contract owner: a representative id, `0` = "الإدارة"; omit for all. */
+  representativeId?: number | null;
 }
 
 /** Single item line returned inside `ContractDetails`. */

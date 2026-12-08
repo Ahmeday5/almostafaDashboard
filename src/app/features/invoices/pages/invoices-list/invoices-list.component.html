@@ -56,6 +56,19 @@
     }
   </select>
 
+  @if (!isRepresentative()) {
+    <select
+      class="iv-select"
+      [value]="representativeFilter()"
+      (change)="onRepresentativeChange($any($event.target).value)"
+    >
+      <option value="">كل المناديب والإدارة</option>
+      @for (r of representatives(); track r.id) {
+        <option [value]="r.id">{{ r.name }}</option>
+      }
+    </select>
+  }
+
   <button
     type="button"
     class="btn btn-sm d-inline-flex align-items-center gap-1"
@@ -93,6 +106,7 @@
       <tr>
         <th class="iv-w-10">الفاتورة</th>
         <th class="iv-w-14">المورد</th>
+        <th class="iv-w-9">المندوب / الإدارة</th>
         <th class="iv-w-22">الأصناف</th>
         <th class="iv-w-7">الكمية</th>
         <th class="iv-w-9">الإجمالي</th>
@@ -109,6 +123,7 @@
         <tr>
           <td class="iv-num" (click)="viewInvoice(inv)">{{ inv.invoiceNumber }}</td>
           <td>{{ inv.supplierName }}</td>
+          <td>{{ inv.representativeName || 'الإدارة' }}</td>
           <td class="iv-items" [title]="inv.itemsSummary">{{ inv.itemsSummary }}</td>
           <td>{{ inv.quantity }}</td>
           <td>{{ inv.totalAmount | currencyAr: true }}</td>
@@ -118,11 +133,7 @@
           </td>
           <td class="fs-10">{{ formatDate(inv.invoiceDate) }}</td>
           <td>
-            @if (inv.isDirect) {
-              <span class="b b-info">مباشرة</span>
-            } @else {
-              <span class="text-muted">—</span>
-            }
+            <span class="b" [class.b-info]="inv.isDirect">{{ inv.typeName || (inv.isDirect ? 'مباشر' : 'عادي') }}</span>
           </td>
           <td>
             <span class="b" [class]="'b-' + statusView(inv.status).variant">
@@ -136,7 +147,7 @@
                 class="btn btn-sm"
                 (click)="viewInvoice(inv)"
               >تفاصيل</button>
-              @if (canEdit() && !inv.isDirect) {
+              @if (canEdit()) {
                 <button
                   type="button"
                   class="btn btn-sm btn-te"
@@ -178,7 +189,7 @@
         </tr>
       } @empty {
         <tr>
-          <td colspan="11" class="text-center fs-11 text-muted py-3">
+          <td colspan="12" class="text-center fs-11 text-muted py-3">
             @if (loading()) {
               جاري تحميل الفواتير...
             } @else {

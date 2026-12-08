@@ -48,10 +48,15 @@ import { HasPermissionDirective } from '../../../../shared/directives/has-permis
 import { PERMISSIONS } from '../../../../core/constants/permissions.const';
 import { VoucherFormModalComponent } from '../../components/voucher-form-modal/voucher-form-modal.component';
 import { PrintService } from '../../../../core/services/print.service';
+import { serialColumn } from '../../../../core/utils/print-format.util';
 import { fetchAllPages } from '../../../../core/utils/api-list.util';
 
 import { TreasuryService } from '../../../treasury/services/treasury.service';
 import { CustomersService } from '../../../customers/services/customers.service';
+import { InstallmentsService } from '../../../customers/services/installments.service';
+import { UpdateInstallmentPaymentPayload } from '../../../customers/models/client-statement.model';
+import { DialogService } from '../../../../core/services/dialog.service';
+import { partyDisplayName } from '../../utils/party-name.util';
 import { SuppliersService } from '../../../suppliers/services/suppliers.service';
 import { LookupItem } from '../../../../core/models/lookup.model';
 import { VoucherNumberComponent } from '../../../../shared/components/voucher-number/voucher-number.component';
@@ -92,6 +97,11 @@ export class VouchersListComponent {
   private readonly treasuryService = inject(TreasuryService);
   private readonly customersService = inject(CustomersService);
   private readonly suppliersService = inject(SuppliersService);
+  private readonly installmentsService = inject(InstallmentsService);
+  private readonly dialog = inject(DialogService);
+
+  /** Installment voucher being deleted — disables every delete button. */
+  protected readonly deletingId = signal<number | null>(null);
 
   protected readonly isPrinting = signal(false);
 
@@ -182,6 +192,18 @@ export class VouchersListComponent {
     () => this.editForm().relatedPartyType !== RelatedPartyType.Other,
   );
 
+  /**
+   * Installment vouchers go through the installments endpoint, which keeps
+   * the client fixed and re-allocates the payments across installments.
+   */
+  protected readonly editIsInstallment = computed(() => {
+    const target = this.editTarget();
+    return !!target && this.isInstallmentVoucher(target);
+  });
+
+  /** Prefilled date/notes — the installments endpoint takes `null` for "unchanged". */
+  private editInitial = { date: '', notes: '' };
+
   /** Combined trigger — any filter / page change refetches. */
   private readonly fetchTrigger = computed(() => ({
     pageIndex: this.pageIndex(),
@@ -220,16 +242,22 @@ export class VouchersListComponent {
 
     this.svc.getById(v.id).subscribe({
       next: (detail: VoucherDetailDto) => {
+        const date = detail.date.split('T')[0];
+        const notes = detail.notes ?? '';
+        this.editInitial = { date, notes };
         this.editForm.set({
           amount: detail.amount,
           treasuryId: detail.treasuryId,
-          date: detail.date.split('T')[0],
+          date,
           relatedPartyType: detail.relatedPartyType,
           relatedPartyId: detail.relatedPartyId,
-          notes: detail.notes ?? '',
+          notes,
         });
         this.editLoading.set(false);
-        this.loadEditLookups(detail.relatedPartyType);
+        // The client of an installment voucher can't change — skip its list.
+        this.loadEditLookups(
+          this.isInstallmentVoucher(v) ? RelatedPartyType.Other : detail.relatedPartyType,
+        );
       },
       error: () => {
         this.editLoading.set(false);
@@ -266,6 +294,10 @@ export class VouchersListComponent {
 
     if (!f.amount || f.amount <= 0) { this.toast.error('أدخل مبلغًا صحيحًا'); return; }
     if (!f.treasuryId) { this.toast.error('اختر الخزينة'); return; }
+    if (this.isInstallmentVoucher(target)) {
+      this.submitInstallmentEdit(target, f.amount, f.treasuryId, f.date, f.notes);
+      return;
+    }
     if (f.relatedPartyType !== RelatedPartyType.Other && !f.relatedPartyId) {
       this.toast.error('اختر الجهة المرتبطة');
       return;
@@ -294,6 +326,66 @@ export class VouchersListComponent {
       error: (err: ApiError) => {
         this.editSubmitting.set(false);
         this.toast.error(apiErrorToMessage(err, 'فشل تعديل السند'));
+      },
+    });
+  }
+
+  private submitInstallmentEdit(
+    target: VoucherDto,
+    amount: number,
+    treasuryId: number,
+    date: string,
+    notes: string,
+  ): void {
+    const payload: UpdateInstallmentPaymentPayload = {
+      amount: Number(amount),
+      treasuryId,
+      paymentDate: date && date !== this.editInitial.date ? `${date}T00:00:00` : null,
+      notes: notes !== this.editInitial.notes ? notes.trim() : null,
+    };
+
+    this.editSubmitting.set(true);
+    this.installmentsService.updatePayment(target.id, payload).subscribe({
+      next: () => {
+        this.editSubmitting.set(false);
+        this.editOpen.set(false);
+        this.editTarget.set(null);
+        this.toast.success(`تم تعديل السند ${target.voucherNumber} بنجاح`);
+        this.refresh();
+      },
+      error: (err: ApiError) => {
+        this.editSubmitting.set(false);
+        this.toast.error(apiErrorToMessage(err, 'فشل تعديل السند'));
+      },
+    });
+  }
+
+  /** Deletes an installment voucher; the server re-allocates the remaining payments. */
+  protected async confirmDeleteInstallment(v: VoucherDto): Promise<void> {
+    if (this.deletingId() !== null) return;
+    const ok = await this.dialog.confirm({
+      title: 'حذف سند القبض',
+      message: [
+        `حذف السند ${v.voucherNumber} بقيمة ${v.amount.toLocaleString('ar-EG')} ج.م للعميل ${v.relatedPartyName || ''}؟`,
+        'سيتم خصم المبلغ من الخزنة وإعادة توزيع باقي الدفعات على الأقساط.',
+      ].join('\n'),
+      confirmText: 'حذف السند',
+      cancelText: 'تراجع',
+      type: 'danger',
+    });
+    if (!ok) return;
+
+    this.deletingId.set(v.id);
+    this.installmentsService.deletePayment(v.id).subscribe({
+      next: () => {
+        this.deletingId.set(null);
+        if (this.detailVoucher()?.id === v.id) this.closeDetail();
+        this.toast.success(`تم حذف السند ${v.voucherNumber} بنجاح`);
+        this.refresh();
+      },
+      error: (err: ApiError) => {
+        this.deletingId.set(null);
+        this.toast.error(apiErrorToMessage(err, 'فشل حذف السند'));
       },
     });
   }
@@ -384,7 +476,7 @@ export class VouchersListComponent {
           meta,
           orientation: 'landscape',
           columns: [
-            { key: 'voucherNumber', header: 'رقم السند', align: 'center', bold: true },
+            { ...serialColumn(rows), bold: true },
             {
               key: 'type',
               header: 'النوع',
@@ -399,7 +491,13 @@ export class VouchersListComponent {
               align: 'center',
               format: (v) => RELATED_PARTY_TYPE_LABELS[v as RelatedPartyType] ?? String(v),
             },
-            { key: 'relatedPartyName', header: 'اسم الطرف', align: 'start', bold: true },
+            {
+              key: 'relatedPartyName',
+              header: 'اسم الطرف',
+              align: 'start',
+              bold: true,
+              format: (_, row) => partyDisplayName(row.relatedPartyName, row.referenceType),
+            },
             {
               key: 'referenceType',
               header: 'المرجع',
@@ -523,6 +621,10 @@ export class VouchersListComponent {
    * Installment vouchers are edited/deleted per contract (the backend
    * re-allocates the installments) — the generic voucher endpoints reject them.
    */
+  protected partyName(v: VoucherDto): string {
+    return partyDisplayName(v.relatedPartyName, v.referenceType);
+  }
+
   protected isInstallmentVoucher(v: VoucherDto): boolean {
     return v.referenceType === ReferenceType.Installment;
   }

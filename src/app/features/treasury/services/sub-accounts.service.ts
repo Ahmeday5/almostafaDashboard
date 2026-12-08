@@ -309,7 +309,7 @@ export class SubAccountsService {
       PageIndex: query.pageIndex ?? 1,
       PageSize: query.pageSize ?? 10,
       search: query.search?.trim() || undefined,
-      representativeId: query.representativeId || undefined,
+      representativeId: query.representativeId ?? undefined,
       sort: query.sort && query.sort !== 'newest' ? query.sort : undefined,
     };
   }

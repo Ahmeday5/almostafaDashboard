@@ -9,15 +9,9 @@
 
   @if (selectedClientId() !== null) {
   <div class="st-pick">
-    <label class="st-pick-label">المندوب</label>
-    <input
-      type="text"
-      class="form-control form-control-sm"
-      style="min-width:200px"
-      placeholder="بحث باسم المندوب..."
-      [value]="representativeSearch()"
-      (input)="onRepresentativeSearch($any($event.target).value)"
-    />
+    <label class="st-pick-label">المندوب / الإدارة</label>
+    <app-searchable-select [ngModel]="representativeFilter()" (ngModelChange)="onRepresentativeFilterChange($event)"
+      placeholder="الكل" searchPlaceholder="ابحث باسم المندوب…" [options]="representativeOptions()" />
   </div>
   <button class="btn btn-sm" (click)="refreshContracts()" [disabled]="contractsLoading()">
     تحديث
@@ -81,7 +75,7 @@
         <tr>
           <th>#</th>
           <th>نوع العقد</th>
-          <th>المندوب</th>
+          <th>المندوب / الإدارة</th>
           <th>المنتج</th>
           <th>الكمية</th>
           <th>تاريخ البيع</th>
@@ -117,7 +111,7 @@
             <app-badge [text]="row.isDirectContract ? 'مباشر' : 'عادي'" [type]="row.isDirectContract ? 'warn' : 'info'">
             </app-badge>
           </td>
-          <td>{{ row.representativeName || '—' }}</td>
+          <td>{{ row.representativeName || 'الإدارة' }}</td>
           <td class="st-prod">{{ rowProductLabel(row) }}</td>
           <td>{{ rowQuantityTotal(row) }}</td>
           <td>{{ formatDate(row.dateOfSale) }}</td>

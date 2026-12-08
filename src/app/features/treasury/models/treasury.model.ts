@@ -134,7 +134,9 @@ export type OperationPartyType =
   | 'Shareholder'
   | 'SubAccount'
   | 'Representative'
-  | 'Treasury';
+  | 'Treasury'
+  /** No other party: company expense/revenue or company-balance movement ("حساب الشركة"). */
+  | 'Company';
 
 /** Row shape returned by `GET /dashboard/treasuries/operations`. */
 export interface TreasuryOperation {
@@ -169,6 +171,8 @@ export interface UpdateTreasuryOperationPayload {
   amount: number;
   date: string | null;
   notes: string | null;
+  /** Moves the row's own leg to another treasury; `null` keeps it. */
+  treasuryId?: number | null;
 }
 
 /** Query parameters for the paginated operations list. */

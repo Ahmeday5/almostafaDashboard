@@ -110,7 +110,7 @@ export class SubAccountsPanelComponent {
   private readonly initialParams = this.route.snapshot.queryParamMap;
   protected readonly searchTerm = signal(this.initialParams.get(QP.search) ?? '');
   protected readonly representativeId = signal<number | null>(
-    toPositiveInt(this.initialParams.get(QP.representativeId)),
+    toRepresentativeId(this.initialParams.get(QP.representativeId)),
   );
   protected readonly sort = signal<SubAccountSort>(
     parseSubAccountSort(this.initialParams.get(QP.sort)),
@@ -139,6 +139,10 @@ export class SubAccountsPanelComponent {
   protected readonly voucherAccount = signal<SubAccount | null>(null);
   protected readonly treasuriesLookup = signal<LookupItem[]>([]);
   protected readonly repsLookup = signal<LookupItem[]>([]);
+  /** The form offers "الإدارة" as its empty choice, so drop the id-0 entry. */
+  protected readonly formRepsLookup = computed(() =>
+    this.repsLookup().filter((r) => r.id !== 0),
+  );
 
   // ── statement modal ──
   protected readonly statementOpen = signal(false);
@@ -230,7 +234,7 @@ export class SubAccountsPanelComponent {
       error: () => {},
     });
 
-    this.repsService.lookup().subscribe({
+    this.repsService.lookup(true).subscribe({
       next: (items) => this.repsLookup.set(items),
       error: () => {},
     });
@@ -300,7 +304,7 @@ export class SubAccountsPanelComponent {
   }
 
   protected onRepresentativeChange(value: string): void {
-    this.representativeId.set(toPositiveInt(value));
+    this.representativeId.set(toRepresentativeId(value));
     this.resetPage();
   }
 
@@ -487,8 +491,9 @@ export class SubAccountsPanelComponent {
   }
 }
 
-/** `"12"` → 12; anything else (empty, 0, junk) → null. */
-function toPositiveInt(value: string | null | undefined): number | null {
+/** `"12"` → 12, `"0"` → 0 ("الإدارة"); empty or junk → null. */
+function toRepresentativeId(value: string | null | undefined): number | null {
+  if (value === null || value === undefined || value === '') return null;
   const n = Number(value);
-  return Number.isInteger(n) && n > 0 ? n : null;
+  return Number.isInteger(n) && n >= 0 ? n : null;
 }

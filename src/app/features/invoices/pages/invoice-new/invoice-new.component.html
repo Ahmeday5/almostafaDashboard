@@ -19,6 +19,16 @@
       <div class="card w-auto">
         <div class="ct iv-card-title">بيانات الفاتورة</div>
 
+        <div class="iv-mode" role="radiogroup" aria-label="نوع الأصناف">
+          <button type="button" class="iv-mode-btn" [class.active]="!isManual()" [disabled]="isEdit()"
+            (click)="setMode('warehouse')">أصناف من المخزن</button>
+          <button type="button" class="iv-mode-btn" [class.active]="isManual()" [disabled]="isEdit()"
+            (click)="setMode('manual')">كتابة الأصناف يدوياً</button>
+        </div>
+        @if (isManual()) {
+        <small class="iv-hint d-block mb-2">الأصناف اليدوية لا ترتبط بمخزن ولا تُحدِّث المخزون، وتُحفظ الفاتورة نهائية مباشرة.</small>
+        }
+
         <div class="fg3">
           <div class="fl">
             <label>المورد</label>
@@ -31,6 +41,19 @@
             />
           </div>
 
+          @if (canPickRepresentative()) {
+          <div class="fl">
+            <label>المندوب / الإدارة</label>
+            <app-searchable-select
+              formControlName="representativeId"
+              [options]="representativeOptions()"
+              placeholder="الإدارة"
+              searchPlaceholder="ابحث باسم المندوب…"
+            />
+          </div>
+          }
+
+          @if (!isManual()) {
           <div class="fl">
             <label>المخزن</label>
             <app-searchable-select
@@ -41,15 +64,11 @@
               searchPlaceholder="ابحث باسم المخزن…"
             />
           </div>
+          }
 
           <div class="fl">
             <label>التاريخ</label>
             <input type="date" formControlName="invoiceDate" />
-          </div>
-
-          <div class="fl">
-            <label>تاريخ الاستحقاق</label>
-            <input type="date" formControlName="dueDate" />
           </div>
 
           <div class="fl">
@@ -61,12 +80,6 @@
               placeholder="— اختر الخزنة —"
               searchPlaceholder="ابحث باسم الخزنة…"
             />
-          </div>
-
-          <div class="fl">
-            <label>نسبة الضريبة %</label>
-            <input type="number" formControlName="taxRatePercent" readonly />
-            <small class="iv-hint">الضريبة معطّلة حالياً — ثابتة 0%</small>
           </div>
 
           <div class="fl">
@@ -96,24 +109,39 @@
         <div formArrayName="items">
           @for (line of items.controls; track line; let idx = $index) {
           <div class="inv-line-r" [formGroupName]="idx">
-            <app-searchable-select
-              formControlName="productId"
-              [options]="productOptions()"
-              [isDisabled]="loadingRefs()"
-              placeholder="— اختر الصنف —"
-              searchPlaceholder="ابحث باسم الصنف…"
-              [allowCreate]="true"
-              createLabel="+ إضافة منتج جديد"
-              (createRequested)="openProductModal(idx)"
-            />
+            @if (isManual()) {
+            <input type="text" maxlength="200" formControlName="productName" placeholder="اكتب اسم الصنف"
+              (input)="onLineNameChange(idx, $any($event.target).value)" />
+            } @else {
+            <div class="iv-prod">
+              @if (line.controls.customName.value) {
+              <input type="text" maxlength="200" formControlName="productName" placeholder="اكتب اسم الصنف الجديد"
+                (input)="onLineNameChange(idx, $any($event.target).value)" />
+              } @else {
+              <app-searchable-select
+                formControlName="productId"
+                [options]="productOptions()"
+                [isDisabled]="loadingRefs()"
+                placeholder="— اختر الصنف —"
+                searchPlaceholder="ابحث باسم الصنف…"
+                [allowCreate]="true"
+                createLabel="+ إضافة منتج جديد"
+                (createRequested)="openProductModal(idx)"
+              />
+              }
+              <button type="button" class="iv-prod-toggle" (click)="toggleCustomName(idx)">
+                {{ line.controls.customName.value ? 'اختيار من الأصناف' : 'كتابة اسم يدوي' }}
+              </button>
+            </div>
+            }
 
-            <input type="number" min="1" formControlName="quantity"
+            <input type="number" min="0" step="any" inputmode="decimal" formControlName="quantity"
               (input)="onLineFieldChange(idx, 'quantity', $any($event.target).value)" />
 
-            <input type="number" min="0" formControlName="unitPrice"
+            <input type="number" min="0" step="any" inputmode="decimal" formControlName="unitPrice"
               (input)="onLineFieldChange(idx, 'unitPrice', $any($event.target).value)" />
 
-            <input type="number" min="0" formControlName="discountAmount"
+            <input type="number" min="0" step="any" inputmode="decimal" formControlName="discountAmount"
               (input)="onLineFieldChange(idx, 'discountAmount', $any($event.target).value)" />
 
             <input type="text" maxlength="1000" formControlName="notes" placeholder="(اختياري)"
@@ -125,6 +153,10 @@
           </div>
           }
         </div>
+
+        @if (hasCustomLine()) {
+        <small class="iv-hint d-block mt-2">الصنف الجديد هيتضاف للكتالوج بسعر بيع = سعر الشراء، عدّله من شاشة الأصناف.</small>
+        }
 
         @if (loadingRefs()) {
         <div class="iv-loading">
@@ -149,12 +181,8 @@
             <span class="iv-muted">الخصم</span>
             <span class="iv-disc">− {{ discountAmount() | currencyAr: true }}</span>
           </div>
-          <div class="sr">
-            <span class="iv-muted">ضريبة القيمة المضافة {{ form.controls.taxRatePercent.value }}%</span>
-            <span>{{ taxAmount() | currencyAr: true }}</span>
-          </div>
           <div class="sr iv-total-row">
-            <span>الإجمالي شامل الضريبة</span>
+            <span>الإجمالي</span>
             <span>{{ grandTotal() | currencyAr: true }}</span>
           </div>
         </div>
@@ -162,7 +190,7 @@
         <div class="fg2">
           <div class="fl">
             <label>المدفوع الآن</label>
-            <input type="number" min="0" formControlName="paidAmount" />
+            <input type="number" min="0" step="any" inputmode="decimal" formControlName="paidAmount" />
           </div>
           <div class="fl">
             <label>الباقي للمورد</label>
@@ -170,10 +198,12 @@
           </div>
         </div>
 
+        @if (!isManual()) {
         <label class="iv-auto-post">
           <input type="checkbox" formControlName="autoPostInventory" />
           <span>تحديث المخزون تلقائياً + تسجيل قيد محاسبي</span>
         </label>
+        }
 
         @if (serverError(); as msg) {
         <div class="alert alert-danger mb-2" role="alert" style="font-size:11px;">
@@ -197,6 +227,7 @@
             }}</span>
           </button>
 
+          @if (!isManual()) {
           <button type="button" class="btn iv-btn-grow-1 d-inline-flex align-items-center justify-content-center gap-2"
             [disabled]="savingDraft() || savingFinal()" (click)="saveDraft()">
             @if (savingDraft()) {
@@ -204,6 +235,7 @@
             }
             <span>{{ savingDraft() ? 'جاري الحفظ...' : 'مسودة' }}</span>
           </button>
+          }
         </div>
       </div>
     </div>

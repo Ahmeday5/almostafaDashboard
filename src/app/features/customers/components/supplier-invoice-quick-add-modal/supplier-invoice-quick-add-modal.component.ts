@@ -112,7 +112,6 @@ export class SupplierInvoiceQuickAddModalComponent {
     supplierId: this.fb.control<number | null>(null, [Validators.required]),
     treasuryId: this.fb.control<number | null>(null),
     invoiceDate: [this.todayISO(), [Validators.required]],
-    dueDate: [''],
     paidAmount: [0, [Validators.required, Validators.min(0)]],
     notes: [''],
     items: this.fb.array<FormGroup<LineFormShape>>([this.createItemGroup()]),
@@ -207,7 +206,7 @@ export class SupplierInvoiceQuickAddModalComponent {
   private createItemGroup(): FormGroup<LineFormShape> {
     return this.fb.group<LineFormShape>({
       productName: this.fb.nonNullable.control('', [Validators.required, Validators.maxLength(200)]),
-      quantity: this.fb.control<number | null>(1, [Validators.required, Validators.min(1)]),
+      quantity: this.fb.control<number | null>(1, [Validators.required, Validators.min(0.001)]),
       unitPrice: this.fb.control<number | null>(0, [Validators.required, Validators.min(0)]),
       discountAmount: this.fb.control<number | null>(0, [Validators.required, Validators.min(0)]),
     });
@@ -279,7 +278,6 @@ export class SupplierInvoiceQuickAddModalComponent {
     const payload: CreateDirectPurchaseInvoicePayload = {
       supplierId: Number(raw.supplierId),
       invoiceDate: this.toIso(raw.invoiceDate),
-      dueDate: raw.dueDate ? this.toIso(raw.dueDate) : null,
       paidAmount,
       treasuryId: raw.treasuryId ? Number(raw.treasuryId) : null,
       notes: (raw.notes ?? '').trim() || null,
@@ -324,7 +322,6 @@ export class SupplierInvoiceQuickAddModalComponent {
       supplierId: null,
       treasuryId: null,
       invoiceDate: this.todayISO(),
-      dueDate: '',
       paidAmount: 0,
       notes: '',
     });

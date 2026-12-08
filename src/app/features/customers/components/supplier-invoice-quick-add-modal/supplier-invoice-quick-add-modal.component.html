@@ -30,11 +30,6 @@
           <input type="date" class="form-control" formControlName="invoiceDate" dir="ltr" />
         </div>
 
-        <div class="col-6 col-md-3">
-          <label class="form-label">تاريخ الاستحقاق <span class="siq-optional">(اختياري)</span></label>
-          <input type="date" class="form-control" formControlName="dueDate" dir="ltr" />
-        </div>
-
         <div class="col-12">
           <div class="d-flex align-items-center justify-content-between mb-2">
             <label class="form-label mb-0 fw-600">الأصناف <span class="text-danger">*</span></label>
@@ -71,7 +66,9 @@
                       type="number"
                       class="form-control form-control-sm"
                       formControlName="quantity"
-                      min="1"
+                      min="0.001"
+                      step="any"
+                      inputmode="decimal"
                       dir="ltr"
                       (input)="onLineFieldChange(i, 'quantity', $any($event.target).value)"
                     />

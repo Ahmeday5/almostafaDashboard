@@ -334,7 +334,7 @@
               <tbody>
                 @for (p of st.payments; track p.id) {
                   <tr>
-                    <td class="ss-pay-voucher"><app-voucher-number [value]="p.voucherNumber" /></td>
+                    <td class="ss-pay-voucher" [title]="p.voucherNumber">{{ $index + 1 }}</td>
                     <td class="text-center">{{ formatDate(p.date) }}</td>
                     <td>{{ representativeLabel(p.representativeName) }}</td>
                     <td>{{ p.treasuryName || '—' }}</td>

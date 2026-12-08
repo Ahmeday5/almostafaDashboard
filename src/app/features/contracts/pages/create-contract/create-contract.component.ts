@@ -138,7 +138,7 @@ export class CreateContractComponent implements OnInit {
     return this.fb.nonNullable.group({
       productId: this.fb.control<number | null>(null, [Validators.required]),
       warehouseId: this.fb.control<number | null>(null, [Validators.required]),
-      quantity: [1, [Validators.required, Validators.min(1)]],
+      quantity: [1, [Validators.required, Validators.min(0.001)]],
     });
   }
 

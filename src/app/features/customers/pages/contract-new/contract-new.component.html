@@ -53,7 +53,7 @@
             <label class="form-label">المندوب <span class="cn-opt">(اختياري)</span></label>
             <app-searchable-select
               formControlName="representativeId"
-              placeholder="بدون مندوب"
+              placeholder="الإدارة"
               searchPlaceholder="ابحث باسم المندوب…"
               [options]="representativeOptions()"
             />
@@ -102,7 +102,7 @@
                 </div>
                 <div class="col-12 col-sm-2">
                   <label class="form-label">الكمية</label>
-                  <input type="number" class="form-control" formControlName="quantity" min="1" step="1" dir="ltr" />
+                  <input type="number" class="form-control" formControlName="quantity" min="0.001" step="any" inputmode="decimal" dir="ltr" />
                 </div>
               </div>
               @if (itemBreakdowns()[i] && itemBreakdowns()[i].unitPrice > 0) {

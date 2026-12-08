@@ -22,6 +22,7 @@ import {
   PurchaseInvoiceStatusView,
   PurchaseInvoiceSummary,
 } from '../../models/invoice.model';
+import { RepsService } from '../../../reps/services/reps.service';
 import { SuppliersService } from '../../../suppliers/services/suppliers.service';
 import { LookupItem } from '../../../../core/models/lookup.model';
 import { ConfirmInvoiceModalComponent } from '../../components/confirm-invoice-modal/confirm-invoice-modal.component';
@@ -63,6 +64,7 @@ const DEFAULT_PAGE_SIZE = 10;
 export class InvoicesListComponent implements OnInit {
   private readonly svc              = inject(InvoicesService);
   private readonly suppliersService = inject(SuppliersService);
+  private readonly repsService      = inject(RepsService);
   private readonly router           = inject(Router);
   private readonly cache            = inject(HttpCacheService);
   private readonly printer          = inject(PrintService);
@@ -107,6 +109,9 @@ export class InvoicesListComponent implements OnInit {
   protected readonly searchTerm   = signal('');
   protected readonly statusFilter = signal<PurchaseInvoiceStatus | ''>('');
   protected readonly supplierFilter = signal<number | ''>('');
+  /** A representative id, `0` = "الإدارة", `''` = all. Admin only. */
+  protected readonly representativeFilter = signal<number | ''>('');
+  protected readonly representatives = signal<LookupItem[]>([]);
   protected readonly pageIndex    = signal(1);
   protected readonly pageSize     = signal(DEFAULT_PAGE_SIZE);
 
@@ -137,6 +142,7 @@ export class InvoicesListComponent implements OnInit {
     search: this.searchTerm().trim(),
     status: this.statusFilter(),
     supplierId: this.supplierFilter(),
+    representativeId: this.representativeFilter(),
     pageIndex: this.pageIndex(),
     pageSize: this.pageSize(),
   }));
@@ -163,6 +169,7 @@ export class InvoicesListComponent implements OnInit {
   ngOnInit(): void {
     this.fetchSummary();
     this.fetchSuppliers();
+    if (!this.isRepresentative()) this.fetchRepresentatives();
   }
 
   // ─────────── data loaders ───────────
@@ -172,6 +179,7 @@ export class InvoicesListComponent implements OnInit {
       search: string;
       status: PurchaseInvoiceStatus | '';
       supplierId: number | '';
+      representativeId: number | '';
       pageIndex: number;
       pageSize: number;
     },
@@ -216,6 +224,13 @@ export class InvoicesListComponent implements OnInit {
     });
   }
 
+  private fetchRepresentatives(): void {
+    this.repsService.lookup(true).subscribe({
+      next: (list) => this.representatives.set(list ?? []),
+      error: () => this.representatives.set([]),
+    });
+  }
+
   protected refresh(): void {
     this.fetchList(this.filterPayload(), true);
     this.fetchSummary();
@@ -237,6 +252,10 @@ export class InvoicesListComponent implements OnInit {
       const sup = this.suppliers().find((s) => s.id === Number(this.supplierFilter()));
       if (sup) meta.push({ label: 'المورد', value: sup.name });
     }
+    if (this.representativeFilter() !== '') {
+      const rep = this.representatives().find((r) => r.id === Number(this.representativeFilter()));
+      if (rep) meta.push({ label: 'المندوب / الإدارة', value: rep.name });
+    }
 
     const totalAmount    = rows.reduce((s, r) => s + (r.totalAmount ?? 0), 0);
     const totalPaid      = rows.reduce((s, r) => s + (r.paidAmount ?? 0), 0);
@@ -250,6 +269,7 @@ export class InvoicesListComponent implements OnInit {
       columns: [
         { key: 'invoiceNumber',   header: 'رقم الفاتورة', align: 'center', bold: true },
         { key: 'supplierName',    header: 'المورد',        align: 'start', bold: true },
+        { key: (r) => r.representativeName || 'الإدارة', header: 'المندوب / الإدارة', align: 'start' },
         { key: 'itemsSummary',    header: 'البنود',        align: 'start' },
         { key: 'quantity',        header: 'الكمية',        align: 'center', format: 'number' },
         { key: 'invoiceDate',     header: 'التاريخ',       align: 'center', format: 'shortDate' },
@@ -265,7 +285,7 @@ export class InvoicesListComponent implements OnInit {
       ],
       totals: {
         label: 'الإجمالي',
-        labelColSpan: 5,
+        labelColSpan: 6,
         cells: [
           `${Math.round(totalAmount).toLocaleString('ar-EG')} ج.م`,
           `${Math.round(totalPaid).toLocaleString('ar-EG')} ج.م`,
@@ -291,6 +311,11 @@ export class InvoicesListComponent implements OnInit {
 
   protected onSupplierChange(value: string): void {
     this.supplierFilter.set(value === '' ? '' : Number(value));
+    this.pageIndex.set(1);
+  }
+
+  protected onRepresentativeChange(value: string): void {
+    this.representativeFilter.set(value === '' ? '' : Number(value));
     this.pageIndex.set(1);
   }
 

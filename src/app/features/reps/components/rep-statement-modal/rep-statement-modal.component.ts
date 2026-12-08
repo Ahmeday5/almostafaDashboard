@@ -19,7 +19,7 @@ import {
 import { CommonModule } from '@angular/common';
 import { Observable, firstValueFrom } from 'rxjs';
 import { map, tap } from 'rxjs/operators';
-import { PrintConfig, PrintService } from '../../../../core/services/print.service';
+import { PrintColumn, PrintConfig, PrintService } from '../../../../core/services/print.service';
 import { WhatsappShareButtonComponent } from '../../../../shared/components/whatsapp-share-button/whatsapp-share-button.component';
 import { PdfExportService } from '../../../../core/services/pdf-export.service';
 import { reportFromPrintConfig } from '../../../../core/pdf/pdf-report.template';
@@ -43,7 +43,7 @@ import { PERMISSIONS } from '../../../../core/constants/permissions.const';
   template: `
     <app-modal
       [open]="open()"
-      [title]="'كشف حساب المندوب' + (representativeName() ? ' — ' + representativeName() : '')"
+      [title]="(isManagement() ? 'كشف حساب الإدارة' : 'كشف حساب المندوب' + (representativeName() ? ' — ' + representativeName() : ''))"
       size="xl"
       (closed)="closed.emit()"
     >
@@ -95,6 +95,8 @@ export class RepStatementModalComponent {
   readonly open = input.required<boolean>();
   readonly representativeId = input<number | null>(null);
   readonly representativeName = input<string>('');
+  /** "الإدارة" has id 0 and owns no commission. */
+  protected readonly isManagement = computed(() => this.representativeId() === 0);
 
   readonly closed = output<void>();
 
@@ -184,13 +186,18 @@ export class RepStatementModalComponent {
     const snap = this.statement();
     if (!snap) return '';
     const sum = snap.summary;
-    return [
-      `كشف حساب المندوب: ${snap.representative.fullName}`,
+    const lines = [
+      `كشف حساب ${this.isManagement() ? '' : 'المندوب: '}${snap.representative.fullName}`,
       `عدد العقود: ${sum.contractsCount}`,
       `إجمالي المبيعات: ${formatPrintCurrency(sum.totalSales)}`,
-      `إجمالي العمولة: ${formatPrintCurrency(sum.totalCommission)}`,
-      `العمولة المستحقة: ${formatPrintCurrency(sum.outstandingCommission)}`,
-    ].join('\n');
+    ];
+    if (!this.isManagement()) {
+      lines.push(
+        `إجمالي العمولة: ${formatPrintCurrency(sum.totalCommission)}`,
+        `العمولة المستحقة: ${formatPrintCurrency(sum.outstandingCommission)}`,
+      );
+    }
+    return lines.join('\n');
   });
 
   /** Same report as the printout (every page), as a PDF file for WhatsApp. */
@@ -205,9 +212,17 @@ export class RepStatementModalComponent {
         ? [
             { label: 'إجمالي المبيعات', value: formatPrintCurrency(sum.totalSales), emphasis: true },
             { label: 'إجمالي الربح', value: formatPrintCurrency(sum.totalProfit), tone: 'positive' },
-            { label: 'إجمالي العمولة', value: formatPrintCurrency(sum.totalCommission), tone: 'accent' },
-            { label: 'العمولة المصروفة', value: formatPrintCurrency(sum.paidCommission) },
-            { label: 'العمولة المستحقة', value: formatPrintCurrency(sum.outstandingCommission), tone: sum.outstandingCommission > 0 ? 'negative' : 'positive' },
+            ...(this.isManagement()
+              ? []
+              : [
+                  { label: 'إجمالي العمولة', value: formatPrintCurrency(sum.totalCommission), tone: 'accent' as const },
+                  { label: 'العمولة المصروفة', value: formatPrintCurrency(sum.paidCommission) },
+                  {
+                    label: 'العمولة المستحقة',
+                    value: formatPrintCurrency(sum.outstandingCommission),
+                    tone: sum.outstandingCommission > 0 ? ('negative' as const) : ('positive' as const),
+                  },
+                ]),
           ]
         : undefined,
     }));
@@ -235,8 +250,11 @@ export class RepStatementModalComponent {
     const rep = snap?.representative;
     const sum = snap?.summary;
 
+    const mgmt = this.isManagement();
     const meta: Array<{ label: string; value: string }> = [];
-    if (rep) {
+    if (rep && mgmt) {
+      meta.push({ label: 'رصيد الخزنة', value: this.fmtCurrency(rep.treasuryBalance) });
+    } else if (rep) {
       meta.push({ label: 'المندوب', value: rep.fullName });
       if (rep.phoneNumber) meta.push({ label: 'الهاتف', value: rep.phoneNumber });
       meta.push({ label: 'نسبة الربح', value: `${rep.profitRatePercent}%` });
@@ -252,7 +270,7 @@ export class RepStatementModalComponent {
     const money = (v: number | undefined) => (v == null ? null : this.fmtCurrency(v));
 
     return {
-      title: 'كشف حساب المندوب',
+      title: mgmt ? 'كشف حساب الإدارة' : 'كشف حساب المندوب',
       subtitle: rep ? rep.fullName : undefined,
       meta,
       orientation: 'landscape',
@@ -278,8 +296,12 @@ export class RepStatementModalComponent {
         { key: (r) => this.fmtCurrency(r.profit), header: 'الربح', align: 'end', bold: true },
         { key: (r) => this.fmtCurrency(r.collectedProfit), header: 'الربح المحصل', align: 'end' },
         { key: (r) => this.fmtCurrency(r.remainingProfit), header: 'الربح الباقي', align: 'end' },
-        { key: 'representativeCommission', header: 'نسبة المندوب', align: 'end', format: 'currency' },
-        { key: 'commission', header: 'العمولة المستحقة', align: 'end', format: 'currency', bold: true },
+        ...(mgmt
+          ? []
+          : ([
+              { key: 'representativeCommission', header: 'نسبة المندوب', align: 'end', format: 'currency' },
+              { key: 'commission', header: 'العمولة المستحقة', align: 'end', format: 'currency', bold: true },
+            ] satisfies PrintColumn<RepStatementContractRow>[])),
         { key: 'status', header: 'الحالة', align: 'center', format: (v) => contractStatusLabel(v as string) },
         { key: 'dateOfSale', header: 'تاريخ البيع', align: 'center', format: 'shortDate' },
       ],
@@ -300,8 +322,7 @@ export class RepStatementModalComponent {
               money(totals.profit),
               money(totals.collectedProfit),
               money(totals.remainingProfit),
-              money(totals.representativeCommission),
-              money(totals.commission),
+              ...(mgmt ? [] : [money(totals.representativeCommission), money(totals.commission)]),
               null,
               null,
             ],

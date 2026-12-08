@@ -35,7 +35,6 @@ import {
   SupplierStatementQuery,
 } from '../../models/supplier.model';
 import { PrintService } from '../../../../core/services/print.service';
-import { VoucherNumberComponent } from '../../../../shared/components/voucher-number/voucher-number.component';
 import { SupplierPaymentModalComponent } from '../supplier-payment-modal/supplier-payment-modal.component';
 
 const STATUS_BADGE: Record<SupplierStatementInvoiceStatus, BadgeType> = {
@@ -66,7 +65,6 @@ const ADMINISTRATION_FILTER_ID = 0;
   selector: 'app-supplier-statement-modal',
   standalone: true,
   imports: [
-    VoucherNumberComponent,
     ReactiveFormsModule,
     DecimalPipe,
     ModalComponent,

@@ -41,6 +41,16 @@
       </div>
 
       <div class="col-12">
+        <label class="form-label">الخزنة</label>
+        <app-searchable-select
+          formControlName="treasuryId"
+          [options]="treasuryOptions()"
+          placeholder="— اختر الخزنة —"
+          searchPlaceholder="ابحث باسم الخزنة…"
+        />
+      </div>
+
+      <div class="col-12">
         <label class="form-label">الملاحظات</label>
         <textarea class="form-control" rows="2" formControlName="notes"></textarea>
       </div>

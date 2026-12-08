@@ -376,6 +376,13 @@ export class RepsListComponent implements OnInit {
     this.statementOpen.set(true);
   }
 
+  /** "الإدارة" is representative id 0: the same statement, without commission. */
+  protected openManagementStatement(): void {
+    this.statementRepId.set(0);
+    this.statementRepName.set('الإدارة');
+    this.statementOpen.set(true);
+  }
+
   protected openPayout(rep: Representative): void {
     this.payoutRep.set(rep);
     this.payoutOpen.set(true);

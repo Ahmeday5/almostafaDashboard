@@ -44,12 +44,18 @@ export interface PurchaseInvoiceListItem {
   status: PurchaseInvoiceStatus;
   /** True for invoices created via the free-text "direct" flow (no warehouse). */
   isDirect: boolean;
+  /** "عادي" or "مباشر". */
+  typeName?: string;
+  /** Invoice owner; the API returns "الإدارة" when there is no representative. */
+  representativeName?: string | null;
 }
 
 export interface PurchaseInvoiceFilters {
   search?: string;
   status?: PurchaseInvoiceStatus | '';
   supplierId?: number | '';
+  /** A representative id, `0` = "الإدارة"; `''` = all. */
+  representativeId?: number | '';
   pageIndex?: number;
   pageSize?: number;
 }
@@ -93,6 +99,9 @@ export interface PurchaseInvoice {
   status: PurchaseInvoiceStatus;
   notes: string;
   items: PurchaseInvoiceItem[];
+  /** Invoice owner: `null`/`0` = "الإدارة". */
+  representativeId?: number | null;
+  representativeName?: string | null;
   /**
    * True when this invoice was created via the free-text "direct" flow
    * (`POST/PUT .../direct`) — no warehouse, no draft/confirm step, items
@@ -110,10 +119,8 @@ export interface CreatePurchaseInvoicePayload {
   warehouseId: number;
   /** ISO 8601 string (UTC). */
   invoiceDate: string;
-  /** ISO 8601 string (UTC). */
-  dueDate: string;
-  /** Whole number percentage, e.g. `15` for 15% VAT. */
-  taxRatePercent: number;
+  /** Invoice owner (admin only): `0` = "الإدارة"; on update `null` keeps it. */
+  representativeId?: number | null;
   paidAmount: number;
   treasuryId: number | null;
   /** Backend default is `true` — the form must opt out explicitly. */
@@ -125,7 +132,9 @@ export interface CreatePurchaseInvoicePayload {
 }
 
 export interface CreatePurchaseInvoiceItem {
+  /** `0` with a `productName` = free-text item (matched or added to the catalog). */
   productId: number;
+  productName?: string;
   quantity: number;
   unitPrice: number;
   /** Flat currency amount for the whole line — must be between 0 and quantity*unitPrice. */
@@ -160,10 +169,8 @@ export interface CreateDirectPurchaseInvoicePayload {
   supplierId: number;
   /** ISO 8601 string (UTC). Optional — server defaults to now. */
   invoiceDate?: string;
-  /** ISO 8601 string (UTC). Optional. */
-  dueDate?: string | null;
-  /** Whole number percentage, e.g. `15` for 15% VAT. Optional — server defaults to 0. */
-  taxRatePercent?: number;
+  /** Invoice owner (admin only): `0` = "الإدارة"; on update `null` keeps it. */
+  representativeId?: number | null;
   /** Optional — server defaults to 0. `treasuryId` is required whenever this is > 0. */
   paidAmount?: number;
   treasuryId?: number | null;

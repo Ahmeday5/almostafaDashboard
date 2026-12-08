@@ -127,7 +127,7 @@
     <table>
       <thead>
         <tr>
-          <th class="vc-w-id">#</th>
+          <th class="vc-w-id">رقم السند</th>
           <th class="vc-w-type">النوع</th>
           <th class="vc-w-amount">المبلغ</th>
           <th class="vc-w-date">التاريخ</th>
@@ -146,9 +146,9 @@
               <button
                 type="button"
                 class="vc-number-btn"
-                title="اضغط لعرض تفاصيل السند"
+                [title]="v.voucherNumber + ' — اضغط لعرض تفاصيل السند'"
                 (click)="openDetail(v)"
-              >#{{ v.id }}</button>
+              >{{ (pageIndex() - 1) * pageSize() + $index + 1 }}</button>
             </td>
             <td>
               <app-badge [text]="v.type | voucherTypeLabel" [type]="typeBadge(v.type)" />
@@ -164,7 +164,7 @@
                 [type]="relatedPartyBadge(v.relatedPartyType)"
               />
             </td>
-            <td class="fw-600">{{ v.relatedPartyName || '—' }}</td>
+            <td class="fw-600">{{ partyName(v) }}</td>
             <td>
               <app-badge
                 [text]="v.referenceType | referenceTypeLabel"
@@ -174,8 +174,16 @@
             <td class="vc-notes" [title]="v.notes ?? ''">{{ cleanNotes(v.notes) }}</td>
             <td>
               @if (isInstallmentVoucher(v)) {
-                <button type="button" class="btn btn-sm" title="سندات الأقساط تُعدَّل وتُحذف من شاشة العقد"
-                  (click)="openDetail(v); $event.stopPropagation()">التفاصيل</button>
+                <div class="d-flex gap-1 justify-content-center">
+                  <button type="button" class="btn btn-sm" (click)="openEdit(v); $event.stopPropagation()">تعديل</button>
+                  <button type="button" class="btn btn-sm btn-re d-inline-flex align-items-center gap-1"
+                    [disabled]="deletingId() !== null" (click)="confirmDeleteInstallment(v); $event.stopPropagation()">
+                    @if (deletingId() === v.id) {
+                    <span class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span>
+                    }
+                    <span>حذف</span>
+                  </button>
+                </div>
               } @else {
                 <button type="button" class="btn btn-sm" (click)="openEdit(v); $event.stopPropagation()">تعديل</button>
               }
@@ -273,7 +281,7 @@
             [text]="v.relatedPartyType | relatedPartyTypeLabel"
             [type]="relatedPartyBadge(v.relatedPartyType)"
           />
-          <span class="fw-600">{{ v.relatedPartyName || '—' }}</span>
+          <span class="fw-600">{{ partyName(v) }}</span>
         </dd>
       </div>
 
@@ -323,7 +331,7 @@
         }
 
         <div class="vd-alloc-hint">
-          تعديل وحذف سندات الأقساط يتم من شاشة العقد، حيث يُعاد توزيع الدفعات على الأقساط تلقائيًا.
+          عند تعديل أو حذف سند قسط يُعاد توزيع الدفعات على أقساط العقد تلقائيًا.
           @if (detailFull()?.relatedPartyId; as clientId) {
             <a class="vd-alloc-link" routerLink="/customers/statement" [queryParams]="{ clientId }"
               (click)="closeDetail()">فتح كشف حساب العميل ←</a>
@@ -405,6 +413,7 @@
       </select>
     </div>
 
+    @if (!editIsInstallment()) {
     <div class="col-12 col-sm-6">
       <label class="form-label">نوع الجهة</label>
       <select
@@ -439,6 +448,7 @@
         </select>
       }
     </div>
+    }
     }
 
     <div class="col-12">

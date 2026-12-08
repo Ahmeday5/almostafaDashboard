@@ -5,6 +5,7 @@ import {
   inject,
   input,
   output,
+  computed,
   signal,
   untracked,
 } from '@angular/core';
@@ -12,6 +13,10 @@ import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 
 import { ModalComponent } from '../../../../shared/components/modal/modal.component';
 import { FormErrorComponent } from '../../../../shared/components/form-error/form-error.component';
+import {
+  SearchableSelectComponent,
+  SearchableSelectOption,
+} from '../../../../shared/components/searchable-select/searchable-select.component';
 import { ApiError } from '../../../../core/models/api-response.model';
 import { ToastService } from '../../../../core/services/toast.service';
 import { resolveApiMessage } from '../../../../core/constants/api-messages.const';
@@ -22,8 +27,8 @@ import { operationMutationError } from '../../constants/operation-party-labels';
 import { cairoIsoDate } from '../../../../shared/utils/date-iso.util';
 
 /**
- * Edits a manual treasury operation's amount, date and notes. Treasury and
- * party are fixed — they change only from the operation's source screen.
+ * Edits a treasury operation's amount, date, notes and treasury. The party is
+ * fixed. A changed date moves the row to its place, so the host refetches.
  *
  *   <app-treasury-operation-modal
  *     [operation]="editingOperation()"
@@ -36,7 +41,7 @@ import { cairoIsoDate } from '../../../../shared/utils/date-iso.util';
 @Component({
   selector: 'app-treasury-operation-modal',
   standalone: true,
-  imports: [ReactiveFormsModule, ModalComponent, FormErrorComponent],
+  imports: [ReactiveFormsModule, ModalComponent, FormErrorComponent, SearchableSelectComponent],
   templateUrl: './treasury-operation-modal.component.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
@@ -53,15 +58,25 @@ export class TreasuryOperationModalComponent {
   private readonly toast = inject(ToastService);
 
   protected readonly submitting = signal(false);
+  private readonly treasuries = signal<{ id: number; name: string }[]>([]);
+  protected readonly treasuryOptions = computed<SearchableSelectOption[]>(() =>
+    this.treasuries().map((t) => ({ value: t.id, label: t.name })),
+  );
   protected readonly serverError = signal<string | null>(null);
 
   protected readonly form = this.fb.nonNullable.group({
     amount: [0, [Validators.required, Validators.min(0.01)]],
     date: [''],
     notes: [''],
+    treasuryId: [0],
   });
 
   constructor() {
+    this.service.lookup().subscribe({
+      next: (list) => this.treasuries.set(list ?? []),
+      error: () => this.treasuries.set([]),
+    });
+
     effect(
       () => {
         const op = this.operation();
@@ -74,6 +89,7 @@ export class TreasuryOperationModalComponent {
             // Cairo calendar day of the original operation — never today.
             date: cairoIsoDate(op.date),
             notes: op.description ?? '',
+            treasuryId: op.treasuryId,
           });
         });
       },
@@ -101,6 +117,9 @@ export class TreasuryOperationModalComponent {
         amount: Number(raw.amount),
         date: raw.date || null,
         notes: notes || null,
+        treasuryId: Number(raw.treasuryId) && Number(raw.treasuryId) !== op.treasuryId
+          ? Number(raw.treasuryId)
+          : null,
       })
       .subscribe({
         next: (res) => {

@@ -151,7 +151,7 @@ export class MonthlyProfitsComponent implements OnInit {
 
   private loadRepresentatives(): void {
     this.repOptionsLoading.set(true);
-    this.repsService.lookup().subscribe({
+    this.repsService.lookup(true).subscribe({
       next: (reps) => {
         this.repOptions.set(reps.map((r) => ({ value: r.id, label: r.name })));
         this.repOptionsLoading.set(false);
