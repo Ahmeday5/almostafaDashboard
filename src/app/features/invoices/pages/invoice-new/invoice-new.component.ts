@@ -42,12 +42,28 @@ import { AuthService } from '../../../../core/services/auth.service';
 import { PERMISSIONS } from '../../../../core/constants/permissions.const';
 import { ProductFormModalComponent } from '../../../products/components/product-form-modal/product-form-modal.component';
 import { Product } from '../../../products/models/product.model';
+import {
+  QuantityArPipe,
+  PreciseCurrencyArPipe,
+} from '../../../../shared/pipes/decimal-ar.pipe';
+import {
+  MIN_QUANTITY,
+  MONEY_DECIMALS,
+  MONEY_STEP,
+  QUANTITY_DECIMALS,
+  QUANTITY_STEP,
+  lineNet,
+  maxDecimalsValidator,
+  parseDecimal,
+  roundMoney,
+  roundQuantity,
+} from '../../../../shared/utils/decimal.util';
 
 interface LineFormShape {
   productId: FormControl<number>;
-  /** Free-text item name — manual mode, or a typed item in warehouse mode. */
+  /** Free-text item name — a typed line, or a legacy direct invoice's line. */
   productName: FormControl<string>;
-  /** Warehouse mode: the item is typed by name instead of picked (`productId: 0`). */
+  /** The item is typed by name instead of picked from the catalogue (`productId: 0`). */
   customName: FormControl<boolean>;
   unitPrice: FormControl<number>;
   quantity: FormControl<number>;
@@ -56,14 +72,14 @@ interface LineFormShape {
 }
 
 /**
- * `warehouse`: items picked from the catalogue and posted to a warehouse.
- * `manual`: free-text items with no warehouse (the server's "direct"
- * invoice) — always final, never touches inventory.
+ * `warehouse`: every invoice is warehouse-linked; each line is either a
+ * catalogue item or a typed name (`productId: 0` + the invoice's warehouse),
+ * and both kinds may be mixed freely.
+ * `legacyDirect`: editing an old free-text "direct" invoice (no warehouse).
+ * New invoices are never created in this mode — the server rejects a
+ * regular `PUT` for a direct invoice, so its edit keeps the direct endpoint.
  */
-export type InvoiceMode = 'warehouse' | 'manual';
-
-/** Smallest accepted quantity — fractional quantities are allowed. */
-const MIN_QUANTITY = 0.001;
+export type InvoiceMode = 'warehouse' | 'legacyDirect';
 
 @Component({
   selector: 'app-invoice-new',
@@ -72,6 +88,8 @@ const MIN_QUANTITY = 0.001;
   imports: [
     ReactiveFormsModule,
     CurrencyArPipe,
+    QuantityArPipe,
+    PreciseCurrencyArPipe,
     SearchableSelectComponent,
     ProductFormModalComponent,
   ],
@@ -109,7 +127,10 @@ export class InvoiceNewComponent implements OnInit {
   protected readonly loadingInvoice = signal(false);
 
   protected readonly mode = signal<InvoiceMode>('warehouse');
-  protected readonly isManual = computed(() => this.mode() === 'manual');
+  protected readonly isManual = computed(() => this.mode() === 'legacyDirect');
+
+  protected readonly quantityStep = QUANTITY_STEP;
+  protected readonly moneyStep = MONEY_STEP;
 
   /** Only an admin picks the invoice owner; a representative's is always their own. */
   protected readonly canPickRepresentative = computed(
@@ -167,7 +188,7 @@ export class InvoiceNewComponent implements OnInit {
     invoiceDate:  [this.todayISO(), [Validators.required]],
     /** Invoice owner: `0` = "الإدارة". Sent only when the user is an admin. */
     representativeId: [0],
-    paidAmount:   [0, [Validators.required, Validators.min(0)]],
+    paidAmount:   [0, [Validators.required, Validators.min(0), maxDecimalsValidator(MONEY_DECIMALS)]],
     notes:        [''],
     autoPostInventory: [true],
     items:        this.fb.array<FormGroup<LineFormShape>>([], Validators.minLength(1)),
@@ -194,30 +215,34 @@ export class InvoiceNewComponent implements OnInit {
   );
 
   // ── computed summary ──
+  // Sums run on the raw fractional values and are rounded once to money
+  // precision — never to whole numbers.
   protected readonly subtotal = computed(() => {
     this.linesTick(); // dependency
-    return this.items.controls.reduce((sum, ctrl) => {
-      const { quantity, unitPrice } = ctrl.getRawValue();
-      return sum + (Number(quantity) || 0) * (Number(unitPrice) || 0);
-    }, 0);
+    return roundMoney(
+      this.items.controls.reduce((sum, ctrl) => {
+        const { quantity, unitPrice } = ctrl.getRawValue();
+        return sum + (parseDecimal(quantity) ?? 0) * (parseDecimal(unitPrice) ?? 0);
+      }, 0),
+    );
   });
 
   protected readonly discountAmount = computed(() => {
     this.linesTick();
-    return this.items.controls.reduce((sum, ctrl) => {
-      const { discountAmount } = ctrl.getRawValue();
-      return sum + (Number(discountAmount) || 0);
-    }, 0);
+    return roundMoney(
+      this.items.controls.reduce(
+        (sum, ctrl) => sum + (parseDecimal(ctrl.controls.discountAmount.value) ?? 0),
+        0,
+      ),
+    );
   });
 
-  protected readonly afterDiscount = computed(() =>
-    Math.max(0, this.subtotal() - this.discountAmount()),
+  protected readonly grandTotal = computed(() =>
+    roundMoney(Math.max(0, this.subtotal() - this.discountAmount())),
   );
 
-  protected readonly grandTotal = this.afterDiscount;
-
   protected readonly remaining = computed(() =>
-    Math.max(0, this.grandTotal() - (Number(this.paidAmountSig()) || 0)),
+    roundMoney(Math.max(0, this.grandTotal() - (parseDecimal(this.paidAmountSig()) ?? 0))),
   );
 
   protected readonly canSubmit = computed(() =>
@@ -292,13 +317,9 @@ export class InvoiceNewComponent implements OnInit {
     this.loadingInvoice.set(true);
     this.svc.getById(id).subscribe({
       next: (inv) => {
-        // This page only edits regular (warehouse-linked) invoices — a
-        // direct invoice's `warehouseId`/items[].productId are `null`, and
-        // patching them in here would silently drop every line item and
-        // submit a fake warehouse of `0` on save. The invoices list already
-        // hides this page's "تعديل" button for direct invoices, but that's
-        // UI-only, so guard the data path itself too.
-        this.setMode(inv.isDirect ? 'manual' : 'warehouse');
+        // A legacy direct invoice has no warehouse and must keep its own
+        // `PUT .../direct` endpoint — the regular PUT rejects it.
+        this.setMode(inv.isDirect ? 'legacyDirect' : 'warehouse');
 
         this.form.patchValue({
           supplierId: inv.supplierId,
@@ -311,8 +332,9 @@ export class InvoiceNewComponent implements OnInit {
         });
 
         this.items.clear();
+        // A typed line comes back without a catalogue product — reload it as
+        // a typed line so it round-trips instead of being dropped.
         for (const line of inv.items ?? []) {
-          if (!inv.isDirect && line.productId == null) continue;
           this.registerLine(this.createLineGroup(line));
         }
         if (this.items.length === 0) this.addLine();
@@ -330,12 +352,12 @@ export class InvoiceNewComponent implements OnInit {
 
   // ─────────── mode ───────────
 
-  /** Switches between catalogue (warehouse) and free-text (manual) items. */
-  protected setMode(mode: InvoiceMode): void {
+  /** Only a loaded legacy direct invoice leaves warehouse mode. */
+  private setMode(mode: InvoiceMode): void {
     if (this.mode() === mode) return;
     this.mode.set(mode);
     const warehouse = this.form.controls.warehouseId;
-    warehouse.setValidators(mode === 'manual' ? [] : [Validators.required, Validators.min(1)]);
+    warehouse.setValidators(mode === 'legacyDirect' ? [] : [Validators.required, Validators.min(1)]);
     warehouse.updateValueAndValidity();
     for (const line of this.items.controls) this.applyLineMode(line);
   }
@@ -369,15 +391,21 @@ export class InvoiceNewComponent implements OnInit {
     discountAmount: number;
     notes?: string | null;
   }): FormGroup<LineFormShape> {
+    const money = [Validators.required, Validators.min(0), maxDecimalsValidator(MONEY_DECIMALS)];
     return this.fb.group<LineFormShape>({
       productId:      this.fb.nonNullable.control(line?.productId ?? 0),
       productName:    this.fb.nonNullable.control(line?.productName ?? ''),
-      customName:     this.fb.nonNullable.control(false),
-      unitPrice:      this.fb.nonNullable.control(line?.unitPrice ?? 0, [Validators.required, Validators.min(0)]),
-      quantity:       this.fb.nonNullable.control(line?.quantity ?? 1, [Validators.required, Validators.min(MIN_QUANTITY)]),
+      // An existing line without a catalogue product was typed by name.
+      customName:     this.fb.nonNullable.control(!!line && !line.productId),
+      unitPrice:      this.fb.nonNullable.control(line?.unitPrice ?? 0, money),
+      quantity:       this.fb.nonNullable.control(line?.quantity ?? 1, [
+        Validators.required,
+        Validators.min(MIN_QUANTITY),
+        maxDecimalsValidator(QUANTITY_DECIMALS),
+      ]),
       // Upper bound (quantity*unitPrice) is enforced per-line in `onLineFieldChange`
       // rather than as a static validator, since it depends on the line's own values.
-      discountAmount: this.fb.nonNullable.control(line?.discountAmount ?? 0, [Validators.required, Validators.min(0)]),
+      discountAmount: this.fb.nonNullable.control(line?.discountAmount ?? 0, money),
       notes:          this.fb.nonNullable.control(line?.notes ?? '', [Validators.maxLength(1000)]),
     });
   }
@@ -444,8 +472,9 @@ export class InvoiceNewComponent implements OnInit {
     field: 'unitPrice' | 'quantity' | 'discountAmount',
     raw: string,
   ): void {
-    const num = Number(raw);
-    if (Number.isNaN(num)) return;
+    // Mid-typing states ("2." / "") parse to null — keep the last value.
+    const num = parseDecimal(raw);
+    if (num === null) return;
 
     const ctrl = this.items.at(idx);
     ctrl.controls[field].setValue(num);
@@ -454,8 +483,8 @@ export class InvoiceNewComponent implements OnInit {
     // Re-clamp on every keystroke — including quantity/unitPrice edits — so
     // an existing discount never silently ends up larger than the new gross.
     const { quantity, unitPrice, discountAmount } = ctrl.getRawValue();
-    const maxDiscount = (Number(quantity) || 0) * (Number(unitPrice) || 0);
-    const clamped = Math.min(Math.max(Number(discountAmount) || 0, 0), maxDiscount);
+    const maxDiscount = roundMoney((parseDecimal(quantity) ?? 0) * (parseDecimal(unitPrice) ?? 0));
+    const clamped = Math.min(Math.max(parseDecimal(discountAmount) ?? 0, 0), maxDiscount);
     if (clamped !== discountAmount) {
       ctrl.controls.discountAmount.setValue(clamped);
     }
@@ -467,7 +496,7 @@ export class InvoiceNewComponent implements OnInit {
     this.items.at(idx).controls.productName.setValue(value);
   }
 
-  /** Warehouse mode: switch a line between a catalogue item and a typed name. */
+  /** Switches a line between a catalogue item and a typed name. */
   protected toggleCustomName(idx: number): void {
     const line = this.items.at(idx);
     const custom = !line.controls.customName.value;
@@ -488,10 +517,8 @@ export class InvoiceNewComponent implements OnInit {
   }
 
   protected lineTotal(idx: number): number {
-    const ctrl = this.items.at(idx);
-    const { quantity, unitPrice, discountAmount } = ctrl.getRawValue();
-    const gross = (Number(quantity) || 0) * (Number(unitPrice) || 0);
-    return Math.max(0, gross - (Number(discountAmount) || 0));
+    const { quantity, unitPrice, discountAmount } = this.items.at(idx).getRawValue();
+    return lineNet(quantity, unitPrice, discountAmount);
   }
 
   // ─────────── inline "add new product" ───────────
@@ -555,8 +582,8 @@ export class InvoiceNewComponent implements OnInit {
     else this.savingFinal.set(true);
 
     const editId = this.editId();
-    const request$ = this.isManual()
-      ? this.directRequest(editId, invoiceDate)
+    const request$ = this.isManual() && editId
+      ? this.legacyDirectRequest(editId, invoiceDate)
       : this.warehouseRequest(editId, invoiceDate, asDraft);
 
     request$.subscribe({
@@ -593,18 +620,17 @@ export class InvoiceNewComponent implements OnInit {
       warehouseId:       Number(raw.warehouseId),
       invoiceDate,
       representativeId:  this.representativePayload(),
-      paidAmount:        Number(raw.paidAmount) || 0,
+      paidAmount:        roundMoney(parseDecimal(raw.paidAmount) ?? 0),
       treasuryId:        Number(raw.treasuryId) || null,
       isDraft:           asDraft,
       autoPostInventory: !!raw.autoPostInventory,
       notes:             (raw.notes ?? '').trim(),
       items: raw.items.map((line) => ({
+        // A typed line carries its name and the invoice's warehouse explicitly.
         ...(line.customName
-          ? { productId: 0, productName: line.productName.trim() }
+          ? { productId: 0, productName: line.productName.trim(), warehouseId: Number(raw.warehouseId) }
           : { productId: Number(line.productId) }),
-        quantity:       Number(line.quantity) || 0,
-        unitPrice:      Number(line.unitPrice) || 0,
-        discountAmount: Number(line.discountAmount) || 0,
+        ...this.lineAmounts(line),
         notes:          (line.notes ?? '').trim() || undefined,
       })),
     };
@@ -613,9 +639,9 @@ export class InvoiceNewComponent implements OnInit {
       : this.svc.create(payload);
   }
 
-  /** Free-text items, no warehouse — the server's always-final direct invoice. */
-  private directRequest(
-    editId: number | null,
+  /** Edit of a legacy free-text direct invoice (no warehouse). */
+  private legacyDirectRequest(
+    editId: number,
     invoiceDate: string,
   ): Observable<PurchaseInvoice> {
     const raw = this.form.getRawValue();
@@ -623,20 +649,25 @@ export class InvoiceNewComponent implements OnInit {
       supplierId:     Number(raw.supplierId),
       invoiceDate,
       representativeId: this.representativePayload(),
-      paidAmount:     Number(raw.paidAmount) || 0,
+      paidAmount:     roundMoney(parseDecimal(raw.paidAmount) ?? 0),
       treasuryId:     Number(raw.treasuryId) || null,
       notes:          (raw.notes ?? '').trim() || null,
       items: raw.items.map((line) => ({
         productName:    line.productName.trim(),
-        quantity:       Number(line.quantity) || 0,
-        unitPrice:      Number(line.unitPrice) || 0,
-        discountAmount: Number(line.discountAmount) || 0,
+        ...this.lineAmounts(line),
         notes:          (line.notes ?? '').trim() || null,
       })),
     };
-    return editId
-      ? this.svc.updateDirect(editId, payload)
-      : this.svc.createDirect(payload);
+    return this.svc.updateDirect(editId, payload);
+  }
+
+  /** Line amounts normalised to the precision the server stores. */
+  private lineAmounts(line: { quantity: number; unitPrice: number; discountAmount: number }) {
+    return {
+      quantity:       roundQuantity(parseDecimal(line.quantity) ?? 0),
+      unitPrice:      roundMoney(parseDecimal(line.unitPrice) ?? 0),
+      discountAmount: roundMoney(parseDecimal(line.discountAmount) ?? 0),
+    };
   }
 
   // ─────────── helpers ───────────

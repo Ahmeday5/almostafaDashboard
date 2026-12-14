@@ -115,3 +115,60 @@
     transform: translateY(0);
   }
 }
+
+/* ── wizard stepper ── */
+.dcm-steps {
+  display: flex;
+  gap: 6px;
+  margin: 0 0 16px;
+  padding: 0;
+  list-style: none;
+  counter-reset: step;
+}
+
+.dcm-step {
+  flex: 1 1 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--bg2, #f1f3f5);
+  color: var(--txt3, #6c757d);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: default;
+  min-width: 0;
+
+  &--reachable { cursor: pointer; }
+  &--done { color: var(--gr, #16a34a); }
+  &--active {
+    background: var(--bl, #2563eb);
+    color: #fff;
+  }
+}
+
+.dcm-step-num {
+  flex: 0 0 auto;
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.6);
+  color: inherit;
+  font-size: 11px;
+
+  .dcm-step--active & { background: rgba(255, 255, 255, 0.25); }
+}
+
+.dcm-step-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (max-width: 575.98px) {
+  .dcm-step-label { display: none; }
+  .dcm-step { justify-content: center; }
+}

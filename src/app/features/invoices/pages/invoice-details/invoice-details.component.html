@@ -175,17 +175,17 @@
                     <span class="id-line-pid">#{{ line.productId }}</span>
                   }
                 </td>
-                <td>{{ line.quantity }}</td>
-                <td>{{ line.unitPrice | currencyAr: true }}</td>
+                <td>{{ line.quantity | quantityAr }}</td>
+                <td>{{ line.unitPrice | preciseCurrencyAr }}</td>
                 <td>
                   @if (line.discountAmount > 0) {
-                    <span class="id-line-disc">− {{ line.discountAmount | currencyAr: true }}</span>
+                    <span class="id-line-disc">− {{ line.discountAmount | preciseCurrencyAr }}</span>
                   } @else {
                     <span class="text-muted">—</span>
                   }
                 </td>
                 <td [title]="line.notes || ''">{{ line.notes || '—' }}</td>
-                <td class="id-line-total">{{ line.lineTotal ?? 0 | currencyAr: true }}</td>
+                <td class="id-line-total">{{ line.lineTotal ?? 0 | preciseCurrencyAr }}</td>
               </tr>
             } @empty {
               <tr>
@@ -214,23 +214,23 @@
       <div class="id-totals">
         <div class="id-tot-row">
           <span>إجمالي الأصناف (قبل الخصم)</span>
-          <span>{{ inv.subtotal | currencyAr: true }}</span>
+          <span>{{ inv.subtotal | preciseCurrencyAr }}</span>
         </div>
         <div class="id-tot-row">
           <span>الخصم الإجمالي</span>
-          <span class="id-tot-disc">− {{ inv.discountAmount | currencyAr: true }}</span>
+          <span class="id-tot-disc">− {{ inv.discountAmount | preciseCurrencyAr }}</span>
         </div>
         <div class="id-tot-grand">
           <span>الإجمالي</span>
-          <span>{{ inv.totalAmount | currencyAr: true }}</span>
+          <span>{{ inv.totalAmount | preciseCurrencyAr }}</span>
         </div>
         <div class="id-tot-row id-tot-paid">
           <span>المدفوع</span>
-          <span>{{ inv.paidAmount | currencyAr: true }}</span>
+          <span>{{ inv.paidAmount | preciseCurrencyAr }}</span>
         </div>
         <div class="id-tot-row id-tot-rem">
           <span>الباقي</span>
-          <span>{{ inv.remainingAmount | currencyAr: true }}</span>
+          <span>{{ inv.remainingAmount | preciseCurrencyAr }}</span>
         </div>
       </div>
     </section>

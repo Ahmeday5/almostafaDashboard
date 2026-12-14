@@ -179,8 +179,15 @@ export interface RepStatementContractRow {
   remainingProfit: number;
   /** The representative's full commission on the contract (an amount; 0 when cancelled). */
   representativeCommission: number;
-  /** Commission earned so far — grows with collection. */
+  /** Commission rate applied to this contract (0..100). */
+  representativeCommissionPercent: number | null;
+  /**
+   * Commission earned so far — grows with collection. Negative on a
+   * loss-making contract; shown signed, never as an absolute value.
+   */
   commission: number;
+  /** Number of item lines, when the API sends it (else inferred from `productName`). */
+  itemsCount?: number;
   status: RepStatementContractStatus | string;
   dateOfSale: string;
 }

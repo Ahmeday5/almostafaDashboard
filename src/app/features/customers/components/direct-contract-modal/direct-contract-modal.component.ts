@@ -31,7 +31,9 @@ import {
 } from '../../../../shared/components/searchable-select/searchable-select.component';
 import { CurrencyArPipe } from '../../../../shared/pipes/currency-ar.pipe';
 import { ApiError } from '../../../../core/models/api-response.model';
+import { apiErrorToMessage } from '../../../../core/utils/api-error.util';
 import { ToastService } from '../../../../core/services/toast.service';
+import { AuthService } from '../../../../core/services/auth.service';
 import { LookupItem } from '../../../../core/models/lookup.model';
 
 import { ContractsService } from '../../../contracts/services/contracts.service';
@@ -43,12 +45,73 @@ import { SuppliersService } from '../../../suppliers/services/suppliers.service'
 import {
   ContractPaymentFrequency,
   CreatedDirectContract,
-  CreateDirectContractPayload,
+  DirectContractFormState,
   DirectContractItem,
 } from '../../../contracts/models/contract.model';
+import {
+  PaymentType,
+  isCashContract,
+  paymentTypeLabel,
+} from '../../../contracts/constants/payment-type.const';
+import { ContractTypeSelectorComponent } from '../../../contracts/components/contract-type-selector/contract-type-selector.component';
+import {
+  COMMISSION_PERCENT_VALIDATORS,
+  INSTALLMENT_ONLY_CONTROLS,
+  applyPaymentTypeToForm,
+  dateInputToIso,
+  readCommissionPercent,
+  repDefaultCommission,
+} from '../../../contracts/utils/contract-terms.util';
 import { DashboardClient } from '../../models/dashboard-client.model';
 import { PurchaseInvoice } from '../../../invoices/models/invoice.model';
 
+type WizardStepKey = 'client' | 'items' | 'payment' | 'review';
+
+interface WizardStep {
+  readonly key: WizardStepKey;
+  readonly label: string;
+  /** Controls validated before leaving the step. */
+  readonly controls: readonly string[];
+}
+
+const WIZARD_STEPS: readonly WizardStep[] = [
+  {
+    key: 'client',
+    label: 'العميل',
+    controls: ['paymentType', 'clientId', 'representativeId', 'representativeCommissionPercent', 'dateOfSale'],
+  },
+  { key: 'items', label: 'الأصناف', controls: ['items', 'supplierId'] },
+  {
+    key: 'payment',
+    label: 'الدفع / الأقساط',
+    controls: ['cashPrice', 'treasuryId', 'notes', ...INSTALLMENT_ONLY_CONTROLS],
+  },
+  { key: 'review', label: 'مراجعة', controls: [] },
+];
+
+const CONTROL_LABELS: Readonly<Record<string, string>> = {
+  paymentType: 'نوع العقد',
+  clientId: 'العميل',
+  representativeCommissionPercent: 'نسبة المندوب %',
+  dateOfSale: 'تاريخ البيع',
+  items: 'بيانات الأصناف',
+  cashPrice: 'سعر البيع الكاش',
+  downPayment: 'المقدم',
+  profitRate: 'نسبة الربح',
+  installmentsCount: 'عدد الأقساط',
+  paymentFrequency: 'طريقة التقسيط',
+  firstInstallmentDate: 'تاريخ أول قسط',
+  treasuryId: 'الخزينة',
+};
+
+/**
+ * Direct contract (free-text items, no warehouse) as a 4-step wizard:
+ * العميل ← الأصناف ← الدفع/الأقساط ← مراجعة.
+ *
+ * Nothing is persisted between steps — the review step sends ONE
+ * `POST /dashboard/contracts/direct` (or `PUT …/direct` when editing). A
+ * server error is shown on the review step with every entered value intact.
+ */
 @Component({
   selector: 'app-direct-contract-modal',
   standalone: true,
@@ -61,6 +124,7 @@ import { PurchaseInvoice } from '../../../invoices/models/invoice.model';
     CurrencyArPipe,
     ContractPrintModalComponent,
     SupplierInvoiceQuickAddModalComponent,
+    ContractTypeSelectorComponent,
   ],
   templateUrl: './direct-contract-modal.component.html',
   styleUrl: './direct-contract-modal.component.scss',
@@ -82,6 +146,7 @@ export class DirectContractModalComponent {
   private readonly repsService = inject(RepsService);
   private readonly suppliersService = inject(SuppliersService);
   private readonly toast = inject(ToastService);
+  private readonly auth = inject(AuthService);
 
   // ── state ──
   protected readonly submitting = signal(false);
@@ -92,11 +157,22 @@ export class DirectContractModalComponent {
   protected readonly isEditMode = computed(() => this.editId() !== null);
   protected readonly printContractId = signal<number | null>(null);
   private pendingCreated: CreatedDirectContract | null = null;
+  private prefilling = false;
+
+  /** Admin-only: a representative's own contracts always use their default rate. */
+  protected readonly isAdmin = computed(() => this.auth.currentUser()?.role !== 'Representative');
+
+  // ── wizard ──
+  protected readonly steps = WIZARD_STEPS;
+  protected readonly stepIndex = signal(0);
+  /** Furthest step reached — earlier steps stay clickable in the stepper. */
+  protected readonly maxReached = signal(0);
+  protected readonly currentStep = computed(() => WIZARD_STEPS[this.stepIndex()]);
+  protected readonly isLastStep = computed(() => this.stepIndex() === WIZARD_STEPS.length - 1);
+  /** The supplier-invoice shortcut opens once, on the first visit to الأصناف. */
+  private invoicePrompted = false;
 
   // ── inline "add supplier invoice" modal ──
-  // Opened from the items section so the operator can record the purchase
-  // invoice behind this sale without leaving the contract form. On save,
-  // the invoice's supplier + line items flow straight into this form.
   protected readonly invoiceModalOpen = signal(false);
 
   // ── lookup data ──
@@ -127,10 +203,11 @@ export class DirectContractModalComponent {
 
   // ── form ──
   protected readonly form = this.fb.nonNullable.group({
+    paymentType: [PaymentType.Installment, [Validators.required]],
     clientId: this.fb.control<number | null>(null, [Validators.required]),
     items: this.fb.array([this.createItemGroup()]),
     dateOfSale: [this.todayStr(), [Validators.required]],
-    cashPrice: this.fb.control<number | null>(null, [Validators.required, Validators.min(1)]),
+    cashPrice: this.fb.control<number | null>(null, [Validators.required, Validators.min(0.01)]),
     downPayment: this.fb.control<number | null>(null, [Validators.required, Validators.min(0)]),
     profitRate: [20, [Validators.required, Validators.min(0), Validators.max(100)]],
     installmentsCount: [12, [Validators.required, Validators.min(1), Validators.max(120)]],
@@ -140,6 +217,7 @@ export class DirectContractModalComponent {
     firstInstallmentDate: [this.nextMonthStr(), [Validators.required]],
     treasuryId: this.fb.control<number | null>(null, [Validators.required]),
     representativeId: this.fb.control<number | null>(null),
+    representativeCommissionPercent: this.fb.control<number | null>(null, COMMISSION_PERCENT_VALIDATORS),
     supplierId: this.fb.control<number | null>(null),
     notes: [''],
   });
@@ -149,43 +227,73 @@ export class DirectContractModalComponent {
     initialValue: this.form.getRawValue(),
   });
 
+  protected readonly isCash = computed(() => this.values().paymentType === PaymentType.Cash);
+  protected readonly showCommission = computed(
+    () => this.isAdmin() && Number(this.values().representativeId ?? 0) > 0,
+  );
+
   protected readonly summary = computed(() => {
-    const v = this.values();
-    const cashPrice = Number(v.cashPrice ?? 0); // total selling price (contract level)
-    const downPayment = Number(v.downPayment ?? 0);
-    const profitRate = Number(v.profitRate ?? 0);
+    const v = this.form.getRawValue();
+    this.values(); // dependency
+    const cashPrice = Number(v.cashPrice ?? 0);
+    const cash = v.paymentType === PaymentType.Cash;
+    const downPayment = cash ? 0 : Number(v.downPayment ?? 0);
+    const profitRate = cash ? 0 : Number(v.profitRate ?? 0);
     const count = Math.max(1, Number(v.installmentsCount ?? 1));
     const afterDown = Math.max(0, cashPrice - downPayment);
     const profitAmount = afterDown * (profitRate / 100);
-    const totalAmount = afterDown + profitAmount;
+    const totalAmount = cash ? cashPrice : afterDown + profitAmount;
     const installmentAmt = totalAmount / count;
-    // Total cost of goods + total quantity across all product rows (for reference)
-    const items = ((v as any).items ?? []) as any[];
-    const totalCost = items.reduce((sum: number, item: any) => {
-      return sum + (Number(item?.purchasePrice ?? 0) * Math.max(1, Number(item?.quantity ?? 1)));
-    }, 0);
-    const totalQuantity = items.reduce((sum: number, item: any) => sum + Math.max(1, Number(item?.quantity ?? 1)), 0);
-    const grossProfit = cashPrice - totalCost;
+    const items = (v.items ?? []) as Array<{ purchasePrice?: number | null; quantity?: number | null }>;
+    const totalCost = items.reduce(
+      (sum, item) => sum + Number(item?.purchasePrice ?? 0) * Math.max(1, Number(item?.quantity ?? 1)),
+      0,
+    );
+    const totalQuantity = items.reduce((sum, item) => sum + Math.max(1, Number(item?.quantity ?? 1)), 0);
     return {
       cashPrice,
       downPayment,
       afterDown,
+      profitRate,
       profitAmount,
       totalAmount,
       installmentAmt,
       count,
       totalCost,
       totalQuantity,
-      grossProfit,
+      grossProfit: cashPrice - totalCost,
+    };
+  });
+
+  /** Human-readable values for the review step. */
+  protected readonly review = computed(() => {
+    this.values();
+    const v = this.form.getRawValue();
+    const nameOf = (list: LookupItem[], id: number | null | undefined) =>
+      list.find((x) => x.id === Number(id))?.name ?? null;
+    return {
+      typeLabel: paymentTypeLabel(v.paymentType),
+      client: this.clients().find((c) => c.id === Number(v.clientId))?.fullName ?? '—',
+      representative: nameOf(this.representatives(), v.representativeId) ?? 'الإدارة',
+      commission: readCommissionPercent(this.form.controls.representativeCommissionPercent),
+      supplier: nameOf(this.suppliers(), v.supplierId),
+      treasury: nameOf(this.treasuries(), v.treasuryId) ?? '—',
+      frequency: this.frequencies.find((f) => f.value === v.paymentFrequency)?.label ?? '—',
+      dateOfSale: v.dateOfSale,
+      firstInstallmentDate: v.firstInstallmentDate,
+      notes: v.notes?.trim() || null,
+      items: (v.items ?? []) as DirectContractItem[],
     };
   });
 
   constructor() {
     effect(() => {
       if (!this.open()) return;
-      if (this.lookupsLoaded()) return;
-      untracked(() => this.loadLookups());
-    }, { allowSignalWrites: true });
+      untracked(() => {
+        this.goToStep(0, true);
+        if (!this.lookupsLoaded()) this.loadLookups();
+      });
+    });
 
     effect(() => {
       const id = this.editId();
@@ -193,20 +301,77 @@ export class DirectContractModalComponent {
       // `untracked`: a cached response patches the form synchronously here,
       // and nothing read while doing so may become a dependency of this effect.
       untracked(() => this.loadDetails(id));
-    }, { allowSignalWrites: true });
+    });
 
-    // Creating a direct contract always starts from a supplier invoice — jump
-    // straight to that step instead of making the operator open it manually.
-    effect(() => {
-      if (!this.open() || this.editId() !== null) return;
-      this.invoiceModalOpen.set(true);
-    }, { allowSignalWrites: true });
-
-    this.form.get('isCustomInstallmentAmount')?.valueChanges.subscribe((custom) => {
+    this.form.controls.isCustomInstallmentAmount.valueChanges.subscribe((custom) => {
       this.syncInstallmentControlState(custom);
+    });
+    this.form.controls.paymentType.valueChanges.subscribe((type) => this.onPaymentTypeChange(type));
+    this.form.controls.representativeId.valueChanges.subscribe((id) => {
+      if (!this.prefilling) this.prefillCommission(id);
     });
     this.form.valueChanges.subscribe(() => this.recalculateInstallment());
     this.syncInstallmentControlState(false);
+  }
+
+  // ── wizard navigation ──
+
+  /** Validates the current step, then advances. */
+  protected next(): void {
+    const invalid = this.firstInvalidInStep(this.currentStep());
+    if (invalid) {
+      this.markStepTouched(this.currentStep());
+      this.toast.error(invalid);
+      return;
+    }
+    if (this.currentStep().key === 'payment' && this.customInstallmentOverflows()) {
+      this.toast.error('قيمة القسط المدخلة أكبر من إجمالي العقد المتوقع لعدد الأقساط المحدد.');
+      return;
+    }
+    this.goToStep(this.stepIndex() + 1);
+  }
+
+  protected back(): void {
+    if (this.stepIndex() > 0) this.goToStep(this.stepIndex() - 1);
+  }
+
+  /** Stepper click — only steps already reached are reachable. */
+  protected jumpTo(index: number): void {
+    if (index <= this.maxReached() && !this.submitting()) this.goToStep(index);
+  }
+
+  private goToStep(index: number, reset = false): void {
+    const bounded = Math.max(0, Math.min(index, WIZARD_STEPS.length - 1));
+    this.stepIndex.set(bounded);
+    this.maxReached.set(reset ? bounded : Math.max(this.maxReached(), bounded));
+    if (reset) {
+      this.invoicePrompted = false;
+      this.serverError.set(null);
+    }
+    // Creating a direct contract usually starts from the supplier's invoice —
+    // offer it the first time the operator reaches the items step.
+    if (WIZARD_STEPS[bounded].key === 'items' && !this.isEditMode() && !this.invoicePrompted) {
+      this.invoicePrompted = true;
+      if (!this.hasAnyItem()) this.invoiceModalOpen.set(true);
+    }
+  }
+
+  private firstInvalidInStep(step: WizardStep): string | null {
+    for (const name of step.controls) {
+      const ctrl = this.form.get(name);
+      if (ctrl && ctrl.enabled && ctrl.invalid) {
+        return `يرجى مراجعة الحقل: ${CONTROL_LABELS[name] ?? name}`;
+      }
+    }
+    return null;
+  }
+
+  private markStepTouched(step: WizardStep): void {
+    for (const name of step.controls) this.form.get(name)?.markAllAsTouched();
+  }
+
+  private hasAnyItem(): boolean {
+    return this.itemsArray.controls.some((g) => !!String(g.get('productName')?.value ?? '').trim());
   }
 
   // ── FormArray helpers ──
@@ -219,7 +384,7 @@ export class DirectContractModalComponent {
     return this.fb.nonNullable.group({
       productName: ['', [Validators.required, Validators.maxLength(200)]],
       purchasePrice: this.fb.control<number | null>(null, [Validators.required, Validators.min(0)]),
-      quantity: this.fb.control<number | null>(null, [Validators.required, Validators.min(1)]),
+      quantity: this.fb.control<number | null>(null, [Validators.required, Validators.min(0.001)]),
     });
   }
 
@@ -256,9 +421,8 @@ export class DirectContractModalComponent {
 
   /**
    * The invoice modal reports the newly created purchase invoice — replace
-   * the (blank) product rows with its line items, attach the supplier, and
-   * suggest a cash price from the invoice total so the operator only has to
-   * confirm the markup instead of re-typing everything.
+   * the product rows with its line items, attach the supplier, and suggest a
+   * cash price from the invoice total.
    */
   protected onInvoiceCreated(invoice: PurchaseInvoice): void {
     this.invoiceModalOpen.set(false);
@@ -283,55 +447,32 @@ export class DirectContractModalComponent {
     this.toast.success(`تم إرفاق فاتورة المشتريات ${invoice.invoiceNumber} ببيانات العقد`);
   }
 
-  // ── template handlers ──
+  // ── submit (review step only) ──
 
   protected onSubmit(): void {
     if (this.submitting()) return;
-    if (this.form.invalid) {
-      this.form.markAllAsTouched();
-      this.toast.error(this.firstInvalidLabel() ?? 'يرجى تعبئة الحقول المطلوبة');
-      return;
-    }
 
-    if (this.form.get('isCustomInstallmentAmount')?.value && this.getLastInstallmentPreview() < 0) {
+    // Defensive: re-validate every step and land on the first broken one.
+    for (let i = 0; i < WIZARD_STEPS.length; i++) {
+      const message = this.firstInvalidInStep(WIZARD_STEPS[i]);
+      if (message) {
+        this.markStepTouched(WIZARD_STEPS[i]);
+        this.goToStep(i);
+        this.toast.error(message);
+        return;
+      }
+    }
+    if (this.customInstallmentOverflows()) {
+      this.goToStep(WIZARD_STEPS.findIndex((s) => s.key === 'payment'));
       this.toast.error('قيمة القسط المدخلة أكبر من إجمالي العقد المتوقع لعدد الأقساط المحدد.');
       return;
     }
 
-    const raw = this.form.getRawValue();
-
-    const items: DirectContractItem[] = (raw.items as any[]).map((item) => ({
-      productName: String(item.productName ?? '').trim(),
-      purchasePrice: Number(item.purchasePrice ?? 0),
-      quantity: Number(item.quantity ?? 1),
-    }));
-
-    const payload: CreateDirectContractPayload = {
-      clientId: Number(raw.clientId),
-      items,
-      dateOfSale: new Date(raw.dateOfSale).toISOString(),
-      cashPrice: Number(raw.cashPrice),
-      downPayment: Number(raw.downPayment),
-      profitRate: Number(raw.profitRate),
-      installmentsCount: Number(raw.installmentsCount),
-      installmentAmount: Number(raw.installmentAmount),
-      paymentFrequency: raw.paymentFrequency as ContractPaymentFrequency,
-      firstInstallmentDate: new Date(raw.firstInstallmentDate).toISOString(),
-      treasuryId: Number(raw.treasuryId),
-      representativeId: raw.representativeId ? Number(raw.representativeId) : undefined,
-      supplierId: raw.supplierId ? Number(raw.supplierId) : undefined,
-      notes: raw.notes?.trim() || undefined,
-    };
-
-    if (raw.isCustomInstallmentAmount) {
-      payload.isCustomInstallmentAmount = true;
-    }
-
+    const payload = this.toFormState();
     this.serverError.set(null);
     this.submitting.set(true);
 
     const id = this.editId();
-
     if (id) {
       this.contractsService
         .updateDirect(id, payload)
@@ -342,26 +483,24 @@ export class DirectContractModalComponent {
             this.resetForm();
             this.updated.emit();
           },
-          error: (err: ApiError) => {
-            this.serverError.set(err.message || 'تعذّر تعديل العقد');
-          },
+          // Stay on the review step with everything the user typed.
+          error: (err: ApiError) => this.serverError.set(apiErrorToMessage(err, 'تعذّر تعديل العقد')),
         });
-    } else {
-      this.contractsService
-        .createDirect(payload)
-        .pipe(finalize(() => this.submitting.set(false)))
-        .subscribe({
-          next: (res) => {
-            this.toast.success('تم إنشاء العقد المباشر بنجاح');
-            this.resetForm();
-            this.pendingCreated = res;
-            this.printContractId.set(res.id);
-          },
-          error: (err: ApiError) => {
-            this.serverError.set(err.message || 'تعذّر إنشاء العقد');
-          },
-        });
+      return;
     }
+
+    this.contractsService
+      .createDirect(payload)
+      .pipe(finalize(() => this.submitting.set(false)))
+      .subscribe({
+        next: (res) => {
+          this.toast.success('تم إنشاء العقد المباشر بنجاح');
+          this.resetForm();
+          this.pendingCreated = res;
+          this.printContractId.set(res.id);
+        },
+        error: (err: ApiError) => this.serverError.set(apiErrorToMessage(err, 'تعذّر إنشاء العقد')),
+      });
   }
 
   protected close(): void {
@@ -383,6 +522,56 @@ export class DirectContractModalComponent {
   }
 
   // ── internals ──
+
+  private toFormState(): DirectContractFormState {
+    const raw = this.form.getRawValue();
+    return {
+      paymentType: raw.paymentType,
+      clientId: Number(raw.clientId),
+      items: (raw.items as DirectContractItem[]).map((item) => ({
+        productName: String(item.productName ?? '').trim(),
+        purchasePrice: Number(item.purchasePrice ?? 0),
+        quantity: Number(item.quantity ?? 1),
+      })),
+      dateOfSale: dateInputToIso(raw.dateOfSale),
+      cashPrice: Number(raw.cashPrice),
+      treasuryId: Number(raw.treasuryId),
+      downPayment: Number(raw.downPayment ?? 0),
+      profitRate: Number(raw.profitRate),
+      installmentsCount: Number(raw.installmentsCount),
+      installmentAmount: Number(raw.installmentAmount),
+      paymentFrequency: raw.paymentFrequency,
+      firstInstallmentDate: dateInputToIso(raw.firstInstallmentDate),
+      isCustomInstallmentAmount: !!raw.isCustomInstallmentAmount,
+      representativeId: raw.representativeId ? Number(raw.representativeId) : null,
+      representativeCommissionPercent: this.isAdmin()
+        ? readCommissionPercent(this.form.controls.representativeCommissionPercent)
+        : null,
+      supplierId: raw.supplierId ? Number(raw.supplierId) : null,
+      notes: raw.notes?.trim() || undefined,
+    };
+  }
+
+  private onPaymentTypeChange(type: PaymentType): void {
+    applyPaymentTypeToForm(this.form, type);
+    if (type === PaymentType.Installment) {
+      this.syncInstallmentControlState(this.form.controls.isCustomInstallmentAmount.value);
+    }
+  }
+
+  /** Seeds the override with the representative's default rate (still editable). */
+  private prefillCommission(repId: number | null): void {
+    const ctrl = this.form.controls.representativeCommissionPercent;
+    if (!repId || !this.isAdmin()) {
+      ctrl.setValue(null, { emitEvent: false });
+      return;
+    }
+    repDefaultCommission(this.repsService, Number(repId)).subscribe((pct) => {
+      if (Number(this.form.controls.representativeId.value) === Number(repId)) {
+        ctrl.setValue(pct, { emitEvent: false });
+      }
+    });
+  }
 
   private loadLookups(): void {
     this.loadingLookups.set(true);
@@ -412,7 +601,14 @@ export class DirectContractModalComponent {
       next: (d) => {
         this.loadingDetails.set(false);
 
-        // Repopulate items FormArray
+        // A cash contract is final — the API rejects any edit of it.
+        if (isCashContract(d.contract.paymentType)) {
+          this.toast.error('لا يمكن تعديل عقد كاش');
+          this.closed.emit();
+          return;
+        }
+
+        this.prefilling = true;
         while (this.itemsArray.length > 0) this.itemsArray.removeAt(0);
         const sourceItems = d.items.length > 0 ? d.items : [{ productName: '', purchasePrice: 0, quantity: 1 }];
         sourceItems.forEach((item) => {
@@ -426,6 +622,7 @@ export class DirectContractModalComponent {
         });
 
         this.form.patchValue({
+          paymentType: PaymentType.Installment,
           clientId: d.client.id,
           dateOfSale: d.contract.dateOfSale.split('T')[0],
           cashPrice: d.contract.cashPrice,
@@ -436,12 +633,15 @@ export class DirectContractModalComponent {
           firstInstallmentDate: d.contract.firstInstallmentDate.split('T')[0],
           treasuryId: Number(d.contract.treasuryId),
           representativeId: d.representative?.id ?? null,
+          representativeCommissionPercent: d.contract.representativeCommissionPercent ?? null,
           supplierId: d.supplier?.id ?? null,
           notes: d.contract.notes || '',
           isCustomInstallmentAmount: Boolean((d.contract as { isCustomInstallmentAmount?: boolean }).isCustomInstallmentAmount),
         }, { emitEvent: false });
-        this.form.get('installmentAmount')?.setValue(d.contract.installmentAmount, { emitEvent: false });
-        this.syncInstallmentControlState(this.form.get('isCustomInstallmentAmount')?.value);
+        this.prefilling = false;
+        applyPaymentTypeToForm(this.form, PaymentType.Installment);
+        this.form.controls.installmentAmount.setValue(d.contract.installmentAmount, { emitEvent: false });
+        this.syncInstallmentControlState(this.form.controls.isCustomInstallmentAmount.value);
       },
       error: () => {
         this.loadingDetails.set(false);
@@ -451,41 +651,44 @@ export class DirectContractModalComponent {
   }
 
   protected getLastInstallmentPreview(): number {
-    if (!this.form.get('isCustomInstallmentAmount')?.value) return 0;
+    if (!this.form.controls.isCustomInstallmentAmount.value) return 0;
 
     const { totalAmount, count } = this.summary();
-    const installmentAmount = Number(this.form.get('installmentAmount')?.value ?? 0);
+    const installmentAmount = Number(this.form.controls.installmentAmount.value ?? 0);
     return totalAmount - (Math.max(0, count - 1) * installmentAmount);
   }
 
-  private recalculateInstallment(): void {
-    if (this.form.get('isCustomInstallmentAmount')?.value) return;
+  private customInstallmentOverflows(): boolean {
+    return !this.isCash() && !!this.form.controls.isCustomInstallmentAmount.value && this.getLastInstallmentPreview() < 0;
+  }
 
-    const cashPrice = Number(this.form.get('cashPrice')?.value ?? 0);
-    const downPayment = Number(this.form.get('downPayment')?.value ?? 0);
-    const profitRate = Number(this.form.get('profitRate')?.value ?? 0);
-    const count = Math.max(1, Number(this.form.get('installmentsCount')?.value ?? 1));
+  private recalculateInstallment(): void {
+    if (this.form.controls.paymentType.value === PaymentType.Cash) return;
+    if (this.form.controls.isCustomInstallmentAmount.value) return;
+
+    const cashPrice = Number(this.form.controls.cashPrice.value ?? 0);
+    const downPayment = Number(this.form.controls.downPayment.value ?? 0);
+    const profitRate = Number(this.form.controls.profitRate.value ?? 0);
+    const count = Math.max(1, Number(this.form.controls.installmentsCount.value ?? 1));
     const remaining = cashPrice - downPayment;
     if (remaining <= 0) {
-      this.form.get('installmentAmount')?.setValue(0, { emitEvent: false });
+      this.form.controls.installmentAmount.setValue(0, { emitEvent: false });
       return;
     }
     const totalWithProfit = remaining * (1 + profitRate / 100);
-    this.form.get('installmentAmount')?.setValue(
+    this.form.controls.installmentAmount.setValue(
       Number((totalWithProfit / count).toFixed(2)),
       { emitEvent: false },
     );
   }
 
   private syncInstallmentControlState(isCustom: boolean | null | undefined): void {
-    const amountCtrl = this.form.get('installmentAmount');
-    if (!amountCtrl) return;
+    const amountCtrl = this.form.controls.installmentAmount;
+    if (this.form.controls.paymentType.value === PaymentType.Cash) return;
 
     if (isCustom) {
       amountCtrl.enable({ emitEvent: false });
-      if (Number(amountCtrl.value ?? 0) <= 0) {
-        this.recalculateInstallment();
-      }
+      if (Number(amountCtrl.value ?? 0) <= 0) this.recalculateInstallment();
       return;
     }
 
@@ -496,6 +699,7 @@ export class DirectContractModalComponent {
   private resetForm(): void {
     while (this.itemsArray.length > 1) this.itemsArray.removeAt(1);
     this.form.reset({
+      paymentType: PaymentType.Installment,
       clientId: null,
       dateOfSale: this.todayStr(),
       cashPrice: null,
@@ -508,39 +712,25 @@ export class DirectContractModalComponent {
       firstInstallmentDate: this.nextMonthStr(),
       treasuryId: null,
       representativeId: null,
+      representativeCommissionPercent: null,
       supplierId: null,
       notes: '',
     });
+    applyPaymentTypeToForm(this.form, PaymentType.Installment);
     this.syncInstallmentControlState(false);
-    // Reset first item
     this.itemsArray.at(0)?.reset({ productName: '', purchasePrice: null, quantity: null });
     this.serverError.set(null);
-  }
-
-  private firstInvalidLabel(): string | null {
-    const labels: Record<string, string> = {
-      clientId: 'العميل',
-      cashPrice: 'سعر البيع الكاش',
-      profitRate: 'نسبة الربح',
-      installmentsCount: 'عدد الأقساط',
-      paymentFrequency: 'طريقة التقسيط',
-      firstInstallmentDate: 'تاريخ أول قسط',
-      treasuryId: 'خزينة المقدم',
-    };
-    for (const [key, label] of Object.entries(labels)) {
-      if (this.form.get(key)?.invalid) return `يرجى مراجعة الحقل: ${label}`;
-    }
-    if (this.itemsArray.invalid) return 'يرجى مراجعة بيانات المنتجات';
-    return null;
+    this.goToStep(0, true);
   }
 
   private todayStr(): string {
-    return new Date().toISOString().split('T')[0];
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   }
 
   private nextMonthStr(): string {
     const d = new Date();
     d.setMonth(d.getMonth() + 1);
-    return d.toISOString().split('T')[0];
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   }
 }

@@ -63,7 +63,16 @@
     }
   </div>
 
-  <div class="vc-search ms-auto">
+  <label class="vc-sort ms-auto">
+    <span>ترتيب حسب:</span>
+    <select class="form-select form-select-sm" [value]="sortBy()" (change)="onSortChange($any($event.target).value)">
+      @for (opt of sortOptions; track opt.value) {
+        <option [value]="opt.value" [selected]="sortBy() === opt.value">{{ opt.label }}</option>
+      }
+    </select>
+  </label>
+
+  <div class="vc-search">
     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor"
          stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
       <circle cx="11" cy="11" r="7" />
@@ -71,7 +80,7 @@
     </svg>
     <input
       type="text"
-      placeholder="بحث باسم الجهة..."
+      placeholder="بحث برقم السند أو اسم الجهة..."
       [value]="searchTerm()"
       (input)="onSearch($any($event.target).value)"
     />
@@ -114,7 +123,7 @@
     *appHasPermission="PERMS.treasuryFullAccess"
     type="button"
     class="btn btn-sm btn-bl d-inline-flex align-items-center gap-1"
-    (click)="openForm()"
+    (click)="openCreate()"
   >
     <span aria-hidden="true">+</span>
     <span>سند جديد</span>
@@ -141,17 +150,17 @@
       </thead>
       <tbody>
         @for (v of vouchers(); track v.id) {
-          <tr>
+          <tr [class.vc-row-group]="v.isGroup">
             <td class="vc-id">
               <button
                 type="button"
                 class="vc-number-btn"
-                [title]="v.voucherNumber + ' — اضغط لعرض تفاصيل السند'"
+                [title]="'اضغط لعرض تفاصيل السند'"
                 (click)="openDetail(v)"
-              >{{ (pageIndex() - 1) * pageSize() + $index + 1 }}</button>
+              >{{ v.voucherNumber }}</button>
             </td>
             <td>
-              <app-badge [text]="v.type | voucherTypeLabel" [type]="typeBadge(v.type)" />
+              <app-badge [text]="v.typeAr" [type]="typeBadge(v.type)" />
             </td>
             <td [class]="isReceipt(v.type) ? 'vc-amount-in' : 'vc-amount-out'">
               {{ isReceipt(v.type) ? '+' : '−' }} {{ v.amount | currencyAr: true }}
@@ -159,36 +168,86 @@
             <td class="vc-date">{{ v.date | dateAr: 'short' }}</td>
             <td>{{ v.treasuryName || '—' }}</td>
             <td>
-              <app-badge
-                [text]="v.relatedPartyType | relatedPartyTypeLabel"
-                [type]="relatedPartyBadge(v.relatedPartyType)"
-              />
+              @if (v.partyTypeAr) {
+                <app-badge [text]="v.partyTypeAr" [type]="partyTypeBadge(v.partyType)" />
+              } @else { — }
             </td>
-            <td class="fw-600">{{ partyName(v) }}</td>
+            <td class="fw-600">
+              @if (v.isGroup) {
+                <button
+                  type="button"
+                  class="vc-group-toggle"
+                  [attr.aria-expanded]="isExpanded(v)"
+                  (click)="toggleGroup(v)"
+                >
+                  <span class="vc-group-caret" [class.vc-group-caret--open]="isExpanded(v)" aria-hidden="true">▸</span>
+                  {{ partyName(v) }}
+                </button>
+              } @else {
+                {{ partyName(v) }}
+              }
+            </td>
             <td>
-              <app-badge
-                [text]="v.referenceType | referenceTypeLabel"
-                [type]="referenceBadge(v.referenceType)"
-              />
+              @if (v.referenceTypeAr) {
+                <app-badge [text]="v.referenceTypeAr" [type]="referenceBadge(v.referenceType)" />
+              } @else { — }
             </td>
             <td class="vc-notes" [title]="v.notes ?? ''">{{ cleanNotes(v.notes) }}</td>
             <td>
-              @if (isInstallmentVoucher(v)) {
+              @if (isEditable(v) || isDeletable(v)) {
                 <div class="d-flex gap-1 justify-content-center">
-                  <button type="button" class="btn btn-sm" (click)="openEdit(v); $event.stopPropagation()">تعديل</button>
-                  <button type="button" class="btn btn-sm btn-re d-inline-flex align-items-center gap-1"
-                    [disabled]="deletingId() !== null" (click)="confirmDeleteInstallment(v); $event.stopPropagation()">
-                    @if (deletingId() === v.id) {
-                    <span class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span>
-                    }
-                    <span>حذف</span>
-                  </button>
+                  @if (isEditable(v)) {
+                    <button type="button" class="btn btn-sm" (click)="openEdit(v)">تعديل</button>
+                  }
+                  @if (isDeletable(v)) {
+                    <button
+                      type="button"
+                      class="btn btn-sm btn-re d-inline-flex align-items-center gap-1"
+                      [disabled]="deletingId() !== null"
+                      (click)="confirmDelete(v)"
+                    >
+                      @if (deletingId() === v.id) {
+                        <span class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span>
+                      }
+                      <span>حذف</span>
+                    </button>
+                  }
                 </div>
               } @else {
-                <button type="button" class="btn btn-sm" (click)="openEdit(v); $event.stopPropagation()">تعديل</button>
+                <span class="vc-locked" [title]="lockedHint(v)">🔒 <span class="vc-locked-text">{{ lockedHint(v) }}</span></span>
               }
             </td>
           </tr>
+          @if (v.isGroup && isExpanded(v)) {
+            <tr class="vc-group-lines">
+              <td colspan="10">
+                <table class="vc-sub-table">
+                  <thead>
+                    <tr>
+                      <th>رقم السند</th>
+                      <th>النوع</th>
+                      <th>المبلغ</th>
+                      <th>الخزينة</th>
+                      <th>نوع الجهة</th>
+                      <th>الجهة</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    @for (line of v.groupLines ?? []; track line.voucherId) {
+                      <tr>
+                        <td class="vc-id">{{ line.voucherNumber }}</td>
+                        <td>{{ line.typeAr }}</td>
+                        <td>{{ line.amount | currencyAr: true }}</td>
+                        <td>{{ line.treasuryName || '—' }}</td>
+                        <td>{{ line.partyTypeAr || '—' }}</td>
+                        <td class="fw-600">{{ line.partyName || '—' }}</td>
+                      </tr>
+                    }
+                  </tbody>
+                </table>
+              </td>
+            </tr>
+          }
         } @empty {
           <tr>
             <td colspan="10" class="vc-empty">
@@ -251,9 +310,14 @@
   @if (detailVoucher(); as v) {
     <dl class="vd-list">
       <div class="vd-row">
+        <dt>رقم السند</dt>
+        <dd class="fw-600">{{ v.voucherNumber }}</dd>
+      </div>
+
+      <div class="vd-row">
         <dt>النوع</dt>
         <dd>
-          <app-badge [text]="v.type | voucherTypeLabel" [type]="typeBadge(v.type)" />
+          <app-badge [text]="v.typeAr" [type]="typeBadge(v.type)" />
         </dd>
       </div>
 
@@ -277,10 +341,9 @@
       <div class="vd-row">
         <dt>الجهة</dt>
         <dd class="d-flex align-items-center gap-2 flex-wrap">
-          <app-badge
-            [text]="v.relatedPartyType | relatedPartyTypeLabel"
-            [type]="relatedPartyBadge(v.relatedPartyType)"
-          />
+          @if (v.partyTypeAr) {
+            <app-badge [text]="v.partyTypeAr" [type]="partyTypeBadge(v.partyType)" />
+          }
           <span class="fw-600">{{ partyName(v) }}</span>
         </dd>
       </div>
@@ -288,10 +351,9 @@
       <div class="vd-row">
         <dt>المرجع</dt>
         <dd>
-          <app-badge
-            [text]="v.referenceType | referenceTypeLabel"
-            [type]="referenceBadge(v.referenceType)"
-          />
+          @if (v.referenceTypeAr) {
+            <app-badge [text]="v.referenceTypeAr" [type]="referenceBadge(v.referenceType)" />
+          } @else { — }
         </dd>
       </div>
 
@@ -300,6 +362,34 @@
         <dd class="vd-notes">{{ cleanNotes(v.notes) }}</dd>
       </div>
     </dl>
+
+    @if (!isEditable(v) && !isDeletable(v)) {
+      <div class="vd-alloc-hint mt-2">🔒 {{ lockedHint(v) }}</div>
+    }
+
+    @if (v.isGroup && v.groupLines?.length) {
+      <div class="vd-alloc">
+        <div class="vd-alloc-title">سندات المساهمين ({{ v.groupLines!.length }})</div>
+        <table class="vd-alloc-table">
+          <thead>
+            <tr>
+              <th>رقم السند</th>
+              <th>الجهة</th>
+              <th>المبلغ</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (line of v.groupLines!; track line.voucherId) {
+              <tr>
+                <td>{{ line.voucherNumber }}</td>
+                <td>{{ line.partyName || '—' }}</td>
+                <td>{{ line.amount | currencyAr: true }}</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    }
 
     @if (isInstallmentVoucher(v)) {
       <div class="vd-alloc">
@@ -342,134 +432,22 @@
   }
 
   <ng-container modal-footer>
+    @if (detailVoucher(); as v) {
+      @if (isEditable(v)) {
+        <button type="button" class="btn btn-sm" (click)="closeDetail(); openEdit(v)">تعديل</button>
+      }
+      @if (isDeletable(v)) {
+        <button type="button" class="btn btn-sm btn-re" [disabled]="deletingId() !== null" (click)="confirmDelete(v)">حذف</button>
+      }
+    }
     <button type="button" class="btn btn-sm" (click)="closeDetail()">إغلاق</button>
   </ng-container>
 </app-modal>
 
-<!-- ── CREATE VOUCHER MODAL ── -->
+<!-- ── CREATE / EDIT VOUCHER MODAL ── -->
 <app-voucher-form-modal
-  [open]="showForm()"
+  [open]="formOpen()"
+  [voucher]="formTarget()"
   (closed)="closeForm()"
-  (saved)="onVoucherCreated()"
+  (saved)="onSaved($event)"
 />
-
-<!-- ── EDIT VOUCHER MODAL ── -->
-<app-modal
-  [open]="editOpen()"
-  size="md"
-  title="تعديل السند"
-  [closeOnBackdrop]="!editSubmitting()"
-  [closeOnEsc]="!editSubmitting()"
-  (closed)="closeEdit()"
->
-  @if (editLoading()) {
-    <div class="d-flex align-items-center justify-content-center gap-2 py-4" style="color:var(--txt3)">
-      <span class="spinner-border spinner-border-sm"></span>
-      <span>جاري تحميل بيانات السند...</span>
-    </div>
-  } @else if (editTarget()) {
-  <div class="vd-list mb-3" style="font-size:13px;color:var(--txt3)">
-    <app-voucher-number [value]="editTarget()!.voucherNumber" />
-    <span class="mx-2">|</span>
-    <span>{{ editTarget()!.type | voucherTypeLabel }}</span>
-    <span class="mx-2">|</span>
-    <span>{{ editTarget()!.relatedPartyName }}</span>
-  </div>
-
-  <div class="row g-2">
-    <div class="col-12 col-sm-6">
-      <label class="form-label">المبلغ (ج.م)</label>
-      <input
-        type="number"
-        class="form-control"
-        min="0.01"
-        step="0.01"
-        [ngModel]="editForm().amount"
-        (ngModelChange)="updateEditForm('amount', +$event)"
-      />
-    </div>
-
-    <div class="col-12 col-sm-6">
-      <label class="form-label">التاريخ</label>
-      <input
-        type="date"
-        class="form-control"
-        [ngModel]="editForm().date"
-        (ngModelChange)="updateEditForm('date', $event)"
-      />
-    </div>
-
-    <div class="col-12 col-sm-6">
-      <label class="form-label">الخزينة</label>
-      <select
-        class="form-select"
-        [ngModel]="editForm().treasuryId ?? ''"
-        (ngModelChange)="updateEditForm('treasuryId', $event ? +$event : null)"
-      >
-        <option value="">-- اختر الخزينة --</option>
-        @for (t of editTreasuries(); track t.id) {
-          <option [value]="t.id">{{ t.name }}</option>
-        }
-      </select>
-    </div>
-
-    @if (!editIsInstallment()) {
-    <div class="col-12 col-sm-6">
-      <label class="form-label">نوع الجهة</label>
-      <select
-        class="form-select"
-        [ngModel]="editForm().relatedPartyType"
-        (ngModelChange)="onEditPartyTypeChange($event)"
-      >
-        @for (opt of partyTypeOptions; track opt.value) {
-          <option [value]="opt.value">{{ opt.label }}</option>
-        }
-      </select>
-    </div>
-
-    @if (editNeedsParty()) {
-    <div class="col-12">
-      <label class="form-label">الجهة</label>
-      @if (editPartyLoading()) {
-        <div class="form-control d-flex align-items-center gap-2" style="color:var(--txt3)">
-          <span class="spinner-border spinner-border-sm"></span>
-          <span>جاري التحميل...</span>
-        </div>
-      } @else {
-        <select
-          class="form-select"
-          [ngModel]="editForm().relatedPartyId ?? ''"
-          (ngModelChange)="updateEditForm('relatedPartyId', $event ? +$event : null)"
-        >
-          <option value="">-- اختر --</option>
-          @for (p of editPartyList(); track p.id) {
-            <option [value]="p.id">{{ p.name }}</option>
-          }
-        </select>
-      }
-    </div>
-    }
-    }
-
-    <div class="col-12">
-      <label class="form-label">ملاحظات</label>
-      <textarea
-        class="form-control"
-        rows="2"
-        [ngModel]="editForm().notes"
-        (ngModelChange)="updateEditForm('notes', $event)"
-      ></textarea>
-    </div>
-  </div>
-  }<!-- end @else if editTarget -->
-
-  <ng-container modal-footer>
-    <button type="button" class="btn" (click)="closeEdit()" [disabled]="editSubmitting() || editLoading()">إلغاء</button>
-    <button type="button" class="btn btn-bl" (click)="submitEdit()" [disabled]="editSubmitting() || editLoading()">
-      @if (editSubmitting()) {
-        <span class="spinner-border spinner-border-sm me-1"></span>
-      }
-      {{ editSubmitting() ? 'جارٍ الحفظ...' : 'حفظ التعديلات' }}
-    </button>
-  </ng-container>
-</app-modal>

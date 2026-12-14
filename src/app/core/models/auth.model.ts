@@ -73,6 +73,41 @@ export interface AuthResponseData {
 }
 
 /**
+ * `data` of `POST /dashboard/app-users/{id}/impersonate`. A short-lived
+ * (~2h) access token for the target user — deliberately WITHOUT a refresh
+ * token, so the session can never be extended.
+ */
+export interface ImpersonationResponseData {
+  accessToken: string;
+  userType: string;
+  userId: string;
+  userName: string | null;
+  email?: string | null;
+  role?: string | null;
+  permissions?: ReadonlyArray<string> | null;
+  expiresAtUtc: string;
+  impersonatedByUserId: string;
+  isImpersonation: boolean;
+}
+
+/**
+ * Persisted while an admin is acting as another user: the admin's own
+ * session (restored on exit) plus the metadata the banner/expiry need.
+ */
+export interface ImpersonationSession {
+  admin: {
+    accessToken: string;
+    refreshToken: string;
+    user: User;
+  };
+  impersonatedUserId: string;
+  impersonatedUserName: string;
+  impersonatedByUserId: string;
+  /** Millisecond epoch of the impersonation token's expiry. */
+  expiresAt: number;
+}
+
+/**
  * `data` shape of `GET /dashboard/auth/me/permissions` — the authoritative
  * role + permission set for the currently authenticated user. Fetched right
  * after login because the login payload's permission list isn't guaranteed.

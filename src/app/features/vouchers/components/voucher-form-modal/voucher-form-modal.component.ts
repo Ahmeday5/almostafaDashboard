@@ -7,152 +7,145 @@ import {
   input,
   output,
   signal,
+  untracked,
 } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 
 import { ModalComponent } from '../../../../shared/components/modal/modal.component';
 import { FormErrorComponent } from '../../../../shared/components/form-error/form-error.component';
 import { ToastService } from '../../../../core/services/toast.service';
+import { AuthService } from '../../../../core/services/auth.service';
 import { ApiError } from '../../../../core/models/api-response.model';
+import { apiErrorToMessage } from '../../../../core/utils/api-error.util';
+import { LookupItem } from '../../../../core/models/lookup.model';
 
 import { VouchersService } from '../../services/vouchers.service';
-import { CreateVoucherPayload, VoucherDto } from '../../models/voucher.model';
-import { RelatedPartyType, VoucherType } from '../../enums/voucher.enums';
 import {
-  RELATED_PARTY_TYPE_OPTIONS,
-  VOUCHER_TYPE_OPTIONS,
+  CreateVoucherPayload,
+  UpdateVoucherPayload,
+  VoucherDto,
+  VoucherParty,
+} from '../../models/voucher.model';
+import {
+  ReferenceType,
+  RelatedPartyTypeCode,
+  VoucherType,
+  VoucherTypeCode,
+} from '../../enums/voucher.enums';
+import {
+  REP_HIDDEN_PARTY_TYPES,
+  RELATED_PARTY_TYPE_CODE_OPTIONS,
+  VOUCHER_TYPE_CODE_OPTIONS,
+  toPartyTypeCode,
 } from '../../constants/voucher-labels';
+import { VoucherPartyPickerComponent } from '../voucher-party-picker/voucher-party-picker.component';
 
 import { TreasuryService } from '../../../treasury/services/treasury.service';
-import { LookupItem } from '../../../../core/models/lookup.model';
-import { CustomersService } from '../../../customers/services/customers.service';
-import { SuppliersService } from '../../../suppliers/services/suppliers.service';
-
-/** A pickable party (client or supplier) for the related-party select. */
-interface PartyOption {
-  id: number;
-  name: string;
-}
+import { CapitalClassificationsService } from '../../../treasury/services/capital-classifications.service';
 
 /**
- * Create-voucher modal (receipt / payment).
+ * Create / edit voucher modal.
  *
- * The `type` and `relatedPartyType` selects are driven by the exact same
- * option tables the list/detail views render from, so wire values always
- * match the display enums. `relatedPartyId` is contextual: clients for a
- * `Customer` party, suppliers for a `Supplier`, and omitted for `Other`.
+ * - **Create** (`voucher` = null): `POST /dashboard/vouchers`. The counterparty
+ *   comes from one server-side autocomplete; picking a hit fills both
+ *   `relatedPartyType` and `relatedPartyId`.
+ * - **Edit** (`voucher` set): `PUT /dashboard/vouchers/{id}`. Only manual
+ *   vouchers (`referenceType = "Other"`) may change their counterparty;
+ *   every other kind is limited to amount, date, treasury and notes.
  */
 @Component({
   selector: 'app-voucher-form-modal',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ReactiveFormsModule, ModalComponent, FormErrorComponent],
+  imports: [ReactiveFormsModule, ModalComponent, FormErrorComponent, VoucherPartyPickerComponent],
   templateUrl: './voucher-form-modal.component.html',
 })
 export class VoucherFormModalComponent {
-  // ── inputs ──
   readonly open = input.required<boolean>();
+  /** Voucher to edit; `null` opens the modal in create mode. */
+  readonly voucher = input<VoucherDto | null>(null);
 
-  // ── outputs ──
   readonly closed = output<void>();
   readonly saved = output<VoucherDto>();
 
-  // ── deps ──
   private readonly fb = inject(FormBuilder);
   private readonly svc = inject(VouchersService);
   private readonly treasuryService = inject(TreasuryService);
-  private readonly customersService = inject(CustomersService);
-  private readonly suppliersService = inject(SuppliersService);
+  private readonly classificationsService = inject(CapitalClassificationsService);
   private readonly toast = inject(ToastService);
+  private readonly auth = inject(AuthService);
 
-  // ── option tables (shared with the display) ──
-  protected readonly typeOptions = VOUCHER_TYPE_OPTIONS;
-  protected readonly partyTypeOptions = RELATED_PARTY_TYPE_OPTIONS;
+  protected readonly PartyType = RelatedPartyTypeCode;
+  protected readonly typeOptions = VOUCHER_TYPE_CODE_OPTIONS;
 
-  // ── template-bound state ──
+  private readonly isRep = computed(() => this.auth.hasRole('Representative'));
+
+  protected readonly partyTypeOptions = computed(() =>
+    this.isRep()
+      ? RELATED_PARTY_TYPE_CODE_OPTIONS.filter((o) => !REP_HIDDEN_PARTY_TYPES.has(o.value))
+      : RELATED_PARTY_TYPE_CODE_OPTIONS,
+  );
+
+  protected readonly isEdit = computed(() => !!this.voucher());
+  /** Non-manual vouchers keep their counterparty — the server owns that link. */
+  protected readonly partyLocked = computed(() => {
+    const v = this.voucher();
+    return !!v && v.referenceType !== ReferenceType.Other;
+  });
+
   protected readonly submitting = signal(false);
+  protected readonly loadingDetail = signal(false);
   protected readonly serverError = signal<string | null>(null);
 
   protected readonly treasuries = signal<LookupItem[]>([]);
-  protected readonly clients = signal<PartyOption[]>([]);
-  protected readonly suppliers = signal<PartyOption[]>([]);
-  protected readonly partyLoading = signal(false);
-  /** Mirrors the relatedPartyType control so the party list is reactive. */
-  protected readonly partyType = signal<RelatedPartyType>(
-    RelatedPartyType.Customer,
+  protected readonly classifications = signal<LookupItem[]>([]);
+
+  /** Mirrors `relatedPartyType` so the picker / classification select react to it. */
+  protected readonly partyType = signal<RelatedPartyTypeCode | null>(null);
+  protected readonly selectedParty = signal<VoucherParty | null>(null);
+
+  protected readonly needsParty = computed(() => this.partyType() !== RelatedPartyTypeCode.Other);
+  protected readonly showClassification = computed(
+    () => !this.isRep() && !this.isEdit() && this.partyType() === RelatedPartyTypeCode.Shareholder,
   );
 
-  /** Lookup is already active-only + role-scoped server-side. */
-  protected readonly activeTreasuries = computed(() => this.treasuries());
-
-  protected readonly needsParty = computed(
-    () => this.partyType() !== RelatedPartyType.Other,
-  );
-
-  protected readonly partyList = computed<PartyOption[]>(() => {
-    switch (this.partyType()) {
-      case RelatedPartyType.Customer:
-        return this.clients();
-      case RelatedPartyType.Supplier:
-        return this.suppliers();
-      default:
-        return [];
-    }
-  });
-
-  // ── form ──
-  protected readonly form = this.fb.nonNullable.group({
-    type: [VoucherType.Receipt, [Validators.required]],
-    amount: [0, [Validators.required, Validators.min(0.01)]],
-    treasuryId: [0, [Validators.required, Validators.min(1)]],
-    date: [this.todayISO(), [Validators.required]],
-    relatedPartyType: [RelatedPartyType.Customer, [Validators.required]],
-    relatedPartyId: [0, [Validators.required, Validators.min(1)]],
-    notes: [''],
+  protected readonly form = this.fb.group({
+    type: this.fb.nonNullable.control<VoucherTypeCode>(VoucherTypeCode.Receipt, Validators.required),
+    amount: this.fb.control<number | null>(null, [Validators.required, Validators.min(0.01)]),
+    treasuryId: this.fb.control<number | null>(null, Validators.required),
+    date: this.fb.nonNullable.control(todayISO(), Validators.required),
+    relatedPartyType: this.fb.control<RelatedPartyTypeCode | null>(null),
+    relatedPartyId: this.fb.control<number | null>(null),
+    capitalClassificationId: this.fb.control<number | null>(null),
+    notes: this.fb.nonNullable.control(''),
   });
 
   constructor() {
-    effect(
-      () => {
-        if (!this.open()) return;
-        this.serverError.set(null);
-        this.submitting.set(false);
-        this.partyType.set(RelatedPartyType.Customer);
-        this.form.reset({
-          type: VoucherType.Receipt,
-          amount: 0,
-          treasuryId: 0,
-          date: this.todayISO(),
-          relatedPartyType: RelatedPartyType.Customer,
-          relatedPartyId: 0,
-          notes: '',
-        });
-        this.loadTreasuries();
-        this.loadParties(RelatedPartyType.Customer);
-      },
-      { allowSignalWrites: true },
-    );
+    effect(() => {
+      if (!this.open()) return;
+      const voucher = this.voucher();
+      untracked(() => this.reset(voucher));
+    });
   }
 
   // ─────────────── template handlers ───────────────
 
-  protected onPartyTypeChange(value: string): void {
-    const next = value as RelatedPartyType;
-    this.partyType.set(next);
-    this.form.controls.relatedPartyId.setValue(0);
+  protected onPartyTypeChange(raw: string): void {
+    const type = raw === '' ? null : (Number(raw) as RelatedPartyTypeCode);
+    this.setPartyType(type);
+    // A previously picked party of another kind no longer matches.
+    if (this.selectedParty()?.type !== type) this.onPartyPicked(null, false);
+  }
 
-    const idCtrl = this.form.controls.relatedPartyId;
-    if (next === RelatedPartyType.Other) {
-      idCtrl.clearValidators();
-    } else {
-      idCtrl.setValidators([Validators.required, Validators.min(1)]);
-      this.loadParties(next);
-    }
-    idCtrl.updateValueAndValidity();
+  protected onPartyPicked(party: VoucherParty | null, adoptType = true): void {
+    this.selectedParty.set(party);
+    this.form.controls.relatedPartyId.setValue(party?.id ?? null);
+    this.form.controls.relatedPartyId.markAsTouched();
+    if (party && adoptType) this.setPartyType(party.type);
   }
 
   protected onSubmit(): void {
-    if (this.submitting()) return;
+    if (this.submitting() || this.loadingDetail()) return;
     if (this.form.invalid) {
       this.form.markAllAsTouched();
       return;
@@ -161,15 +154,22 @@ export class VoucherFormModalComponent {
     this.serverError.set(null);
     this.submitting.set(true);
 
-    this.svc.create(this.toPayload()).subscribe({
+    const target = this.voucher();
+    const request$ = target
+      ? this.svc.update(target.id, this.toUpdatePayload())
+      : this.svc.create(this.toCreatePayload());
+
+    request$.subscribe({
       next: (voucher) => {
         this.submitting.set(false);
-        this.toast.success(`تم إنشاء ${voucher.voucherNumber}`);
+        this.toast.success(
+          target ? `تم تعديل السند ${target.voucherNumber}` : `تم إنشاء السند ${voucher.voucherNumber}`,
+        );
         this.saved.emit(voucher);
       },
       error: (err: ApiError) => {
         this.submitting.set(false);
-        this.serverError.set(err.message || 'تعذّر إنشاء السند');
+        this.serverError.set(apiErrorToMessage(err, target ? 'تعذّر تعديل السند' : 'تعذّر إنشاء السند'));
       },
     });
   }
@@ -186,64 +186,138 @@ export class VoucherFormModalComponent {
 
   // ─────────────── internals ───────────────
 
+  private reset(voucher: VoucherDto | null): void {
+    this.serverError.set(null);
+    this.submitting.set(false);
+    this.loadTreasuries();
+
+    if (!voucher) {
+      this.form.reset({
+        type: VoucherTypeCode.Receipt,
+        amount: null,
+        treasuryId: null,
+        date: todayISO(),
+        relatedPartyType: null,
+        relatedPartyId: null,
+        capitalClassificationId: null,
+        notes: '',
+      });
+      this.form.controls.type.enable();
+      this.setPartyType(null);
+      this.selectedParty.set(null);
+      this.loadClassifications();
+      return;
+    }
+
+    const partyType = toPartyTypeCode(voucher.partyType);
+    this.form.reset({
+      type: voucher.type === VoucherType.Payment ? VoucherTypeCode.Payment : VoucherTypeCode.Receipt,
+      amount: voucher.amount,
+      treasuryId: null,
+      date: voucher.date.slice(0, 10),
+      relatedPartyType: partyType,
+      relatedPartyId: voucher.partyId,
+      capitalClassificationId: null,
+      notes: voucher.notes ?? '',
+    });
+    // The voucher kind is fixed once posted.
+    this.form.controls.type.disable();
+    this.setPartyType(partyType);
+    this.selectedParty.set(
+      partyType && voucher.partyId
+        ? {
+            type: partyType,
+            typeAr: voucher.partyTypeAr ?? '',
+            id: voucher.partyId,
+            name: voucher.partyName ?? '',
+            phone: null,
+          }
+        : null,
+    );
+
+    // The list row carries the treasury name only — the detail has its id.
+    this.loadingDetail.set(true);
+    this.svc.getById(voucher.id).subscribe({
+      next: (detail) => {
+        this.form.controls.treasuryId.setValue(detail.treasuryId);
+        this.loadingDetail.set(false);
+      },
+      error: (err: ApiError) => {
+        this.loadingDetail.set(false);
+        this.serverError.set(apiErrorToMessage(err, 'تعذّر تحميل بيانات السند'));
+      },
+    });
+  }
+
+  /** Keeps the party-type control, its signal mirror and the id validators in step. */
+  private setPartyType(type: RelatedPartyTypeCode | null): void {
+    this.partyType.set(type);
+    const { relatedPartyType, relatedPartyId, capitalClassificationId } = this.form.controls;
+    relatedPartyType.setValue(type);
+
+    const lockParty = this.partyLocked();
+    relatedPartyType.setValidators(lockParty ? null : Validators.required);
+    relatedPartyId.setValidators(
+      lockParty || type === RelatedPartyTypeCode.Other ? null : Validators.required,
+    );
+    if (type === RelatedPartyTypeCode.Other) relatedPartyId.setValue(null);
+    if (type !== RelatedPartyTypeCode.Shareholder) capitalClassificationId.setValue(null);
+
+    relatedPartyType.updateValueAndValidity();
+    relatedPartyId.updateValueAndValidity();
+  }
+
   private loadTreasuries(): void {
+    if (this.treasuries().length) return;
     this.treasuryService.lookup().subscribe({
       next: (list) => this.treasuries.set(list ?? []),
       error: () => this.treasuries.set([]),
     });
   }
 
-  /** Lazily fetches the party list for the chosen type (once each). */
-  private loadParties(type: RelatedPartyType): void {
-    if (type === RelatedPartyType.Customer && this.clients().length === 0) {
-      this.partyLoading.set(true);
-      this.customersService.listAllClients().subscribe({
-        next: (list) => {
-          this.clients.set(
-            list.map((c) => ({ id: c.id, name: c.fullName })),
-          );
-          this.partyLoading.set(false);
-        },
-        error: () => {
-          this.clients.set([]);
-          this.partyLoading.set(false);
-        },
-      });
-      return;
-    }
-
-    if (type === RelatedPartyType.Supplier && this.suppliers().length === 0) {
-      this.partyLoading.set(true);
-      this.suppliersService.listAll().subscribe({
-        next: (list) => {
-          this.suppliers.set(
-            list.map((s) => ({ id: s.id, name: s.fullName })),
-          );
-          this.partyLoading.set(false);
-        },
-        error: () => {
-          this.suppliers.set([]);
-          this.partyLoading.set(false);
-        },
-      });
-    }
+  private loadClassifications(): void {
+    if (this.isRep() || this.classifications().length) return;
+    this.classificationsService.listAll().subscribe({
+      next: (list) => this.classifications.set(list.map((c) => ({ id: c.id, name: c.name }))),
+      error: () => this.classifications.set([]),
+    });
   }
 
-  private toPayload(): CreateVoucherPayload {
+  private toCreatePayload(): CreateVoucherPayload {
     const raw = this.form.getRawValue();
-    const isOther = raw.relatedPartyType === RelatedPartyType.Other;
+    const partyType = raw.relatedPartyType as RelatedPartyTypeCode;
+    const isShareholder = partyType === RelatedPartyTypeCode.Shareholder;
     return {
       type: raw.type,
-      amount: Number(raw.amount) || 0,
+      amount: Number(raw.amount),
       treasuryId: Number(raw.treasuryId),
       date: raw.date,
-      relatedPartyType: raw.relatedPartyType,
-      relatedPartyId: isOther ? null : Number(raw.relatedPartyId) || null,
-      notes: (raw.notes ?? '').trim(),
+      relatedPartyType: partyType,
+      relatedPartyId: partyType === RelatedPartyTypeCode.Other ? null : raw.relatedPartyId,
+      notes: raw.notes.trim(),
+      ...(isShareholder && raw.capitalClassificationId
+        ? { capitalClassificationId: Number(raw.capitalClassificationId) }
+        : {}),
     };
   }
 
-  private todayISO(): string {
-    return new Date().toISOString().slice(0, 10);
+  private toUpdatePayload(): UpdateVoucherPayload {
+    const raw = this.form.getRawValue();
+    const partyType = raw.relatedPartyType;
+    return {
+      amount: Number(raw.amount),
+      treasuryId: Number(raw.treasuryId),
+      date: raw.date,
+      relatedPartyType: partyType,
+      relatedPartyId: partyType === RelatedPartyTypeCode.Other ? null : raw.relatedPartyId,
+      notes: raw.notes.trim(),
+    };
   }
+}
+
+/** Local calendar date — `toISOString()` would shift to UTC and may report yesterday. */
+function todayISO(): string {
+  const d = new Date();
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }

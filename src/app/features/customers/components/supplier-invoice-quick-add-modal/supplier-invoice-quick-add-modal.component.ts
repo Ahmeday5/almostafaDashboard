@@ -25,7 +25,19 @@ import {
   SearchableSelectComponent,
   SearchableSelectOption,
 } from '../../../../shared/components/searchable-select/searchable-select.component';
-import { CurrencyArPipe } from '../../../../shared/pipes/currency-ar.pipe';
+import { PreciseCurrencyArPipe } from '../../../../shared/pipes/decimal-ar.pipe';
+import {
+  MIN_QUANTITY,
+  MONEY_DECIMALS,
+  MONEY_STEP,
+  QUANTITY_DECIMALS,
+  QUANTITY_STEP,
+  lineNet,
+  maxDecimalsValidator,
+  parseDecimal,
+  roundMoney,
+  roundQuantity,
+} from '../../../../shared/utils/decimal.util';
 import { ApiError } from '../../../../core/models/api-response.model';
 import { ToastService } from '../../../../core/services/toast.service';
 import { LookupItem } from '../../../../core/models/lookup.model';
@@ -69,7 +81,7 @@ interface LineFormShape {
     ModalComponent,
     FormErrorComponent,
     SearchableSelectComponent,
-    CurrencyArPipe,
+    PreciseCurrencyArPipe,
   ],
   templateUrl: './supplier-invoice-quick-add-modal.component.html',
   styleUrl: './supplier-invoice-quick-add-modal.component.scss',
@@ -103,6 +115,9 @@ export class SupplierInvoiceQuickAddModalComponent {
     this.treasuries().map((t) => ({ value: t.id, label: t.name })),
   );
 
+  protected readonly quantityStep = QUANTITY_STEP;
+  protected readonly moneyStep = MONEY_STEP;
+
   // ── submit state ──
   protected readonly submitting = signal(false);
   protected readonly serverError = signal<string | null>(null);
@@ -112,7 +127,7 @@ export class SupplierInvoiceQuickAddModalComponent {
     supplierId: this.fb.control<number | null>(null, [Validators.required]),
     treasuryId: this.fb.control<number | null>(null),
     invoiceDate: [this.todayISO(), [Validators.required]],
-    paidAmount: [0, [Validators.required, Validators.min(0)]],
+    paidAmount: [0, [Validators.required, Validators.min(0), maxDecimalsValidator(MONEY_DECIMALS)]],
     notes: [''],
     items: this.fb.array<FormGroup<LineFormShape>>([this.createItemGroup()]),
   });
@@ -133,27 +148,33 @@ export class SupplierInvoiceQuickAddModalComponent {
   // ── computed summary ──
   protected readonly subtotal = computed(() => {
     this.linesTick();
-    return this.items.controls.reduce((sum, ctrl) => {
-      const { quantity, unitPrice } = ctrl.getRawValue();
-      return sum + (Number(quantity) || 0) * (Number(unitPrice) || 0);
-    }, 0);
+    return roundMoney(
+      this.items.controls.reduce((sum, ctrl) => {
+        const { quantity, unitPrice } = ctrl.getRawValue();
+        return sum + (parseDecimal(quantity) ?? 0) * (parseDecimal(unitPrice) ?? 0);
+      }, 0),
+    );
   });
 
   protected readonly discountAmount = computed(() => {
     this.linesTick();
-    return this.items.controls.reduce((sum, ctrl) => {
-      const { discountAmount } = ctrl.getRawValue();
-      return sum + (Number(discountAmount) || 0);
-    }, 0);
+    return roundMoney(
+      this.items.controls.reduce(
+        (sum, ctrl) => sum + (parseDecimal(ctrl.controls.discountAmount.value) ?? 0),
+        0,
+      ),
+    );
   });
 
   protected readonly grandTotal = computed(() =>
-    Math.max(0, this.subtotal() - this.discountAmount()),
+    roundMoney(Math.max(0, this.subtotal() - this.discountAmount())),
   );
 
   protected readonly remaining = computed(() => {
     this.linesTick();
-    return Math.max(0, this.grandTotal() - (Number(this.form.controls.paidAmount.value) || 0));
+    return roundMoney(
+      Math.max(0, this.grandTotal() - (parseDecimal(this.form.controls.paidAmount.value) ?? 0)),
+    );
   });
 
   protected readonly canSubmit = computed(() => this.form.valid && this.items.length > 0);
@@ -204,11 +225,16 @@ export class SupplierInvoiceQuickAddModalComponent {
   // ─────────── line management ───────────
 
   private createItemGroup(): FormGroup<LineFormShape> {
+    const money = [Validators.required, Validators.min(0), maxDecimalsValidator(MONEY_DECIMALS)];
     return this.fb.group<LineFormShape>({
       productName: this.fb.nonNullable.control('', [Validators.required, Validators.maxLength(200)]),
-      quantity: this.fb.control<number | null>(1, [Validators.required, Validators.min(0.001)]),
-      unitPrice: this.fb.control<number | null>(0, [Validators.required, Validators.min(0)]),
-      discountAmount: this.fb.control<number | null>(0, [Validators.required, Validators.min(0)]),
+      quantity: this.fb.control<number | null>(1, [
+        Validators.required,
+        Validators.min(MIN_QUANTITY),
+        maxDecimalsValidator(QUANTITY_DECIMALS),
+      ]),
+      unitPrice: this.fb.control<number | null>(0, money),
+      discountAmount: this.fb.control<number | null>(0, money),
     });
   }
 
@@ -228,16 +254,17 @@ export class SupplierInvoiceQuickAddModalComponent {
     field: 'unitPrice' | 'quantity' | 'discountAmount',
     raw: string,
   ): void {
-    const num = Number(raw);
-    if (Number.isNaN(num)) return;
+    // Mid-typing states ("2." / "") parse to null — keep the last value.
+    const num = parseDecimal(raw);
+    if (num === null) return;
 
     const ctrl = this.items.at(idx);
     ctrl.get(field)?.setValue(num);
 
     // A line's discount can never exceed its own gross (quantity*unitPrice).
     const { quantity, unitPrice, discountAmount } = ctrl.getRawValue();
-    const maxDiscount = (Number(quantity) || 0) * (Number(unitPrice) || 0);
-    const clamped = Math.min(Math.max(Number(discountAmount) || 0, 0), maxDiscount);
+    const maxDiscount = roundMoney((parseDecimal(quantity) ?? 0) * (parseDecimal(unitPrice) ?? 0));
+    const clamped = Math.min(Math.max(parseDecimal(discountAmount) ?? 0, 0), maxDiscount);
     if (clamped !== discountAmount) {
       ctrl.get('discountAmount')?.setValue(clamped);
     }
@@ -246,10 +273,8 @@ export class SupplierInvoiceQuickAddModalComponent {
   }
 
   protected lineTotal(idx: number): number {
-    const ctrl = this.items.at(idx);
-    const { quantity, unitPrice, discountAmount } = ctrl.getRawValue();
-    const gross = (Number(quantity) || 0) * (Number(unitPrice) || 0);
-    return Math.max(0, gross - (Number(discountAmount) || 0));
+    const { quantity, unitPrice, discountAmount } = this.items.at(idx).getRawValue();
+    return lineNet(quantity, unitPrice, discountAmount);
   }
 
   // ─────────── submit ───────────
@@ -268,7 +293,7 @@ export class SupplierInvoiceQuickAddModalComponent {
     }
 
     const raw = this.form.getRawValue();
-    const paidAmount = Number(raw.paidAmount) || 0;
+    const paidAmount = roundMoney(parseDecimal(raw.paidAmount) ?? 0);
 
     if (paidAmount > 0 && !raw.treasuryId) {
       this.toast.warning('اختر الخزنة عند تسجيل مبلغ مدفوع');
@@ -283,9 +308,9 @@ export class SupplierInvoiceQuickAddModalComponent {
       notes: (raw.notes ?? '').trim() || null,
       items: raw.items.map((line) => ({
         productName: String(line.productName ?? '').trim(),
-        quantity: Number(line.quantity) || 0,
-        unitPrice: Number(line.unitPrice) || 0,
-        discountAmount: Number(line.discountAmount) || 0,
+        quantity: roundQuantity(parseDecimal(line.quantity) ?? 0),
+        unitPrice: roundMoney(parseDecimal(line.unitPrice) ?? 0),
+        discountAmount: roundMoney(parseDecimal(line.discountAmount) ?? 0),
       })),
     };
 

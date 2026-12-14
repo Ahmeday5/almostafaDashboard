@@ -84,7 +84,9 @@ export class CustomersService {
    */
   listAllClients(): Observable<DashboardClient[]> {
     return fetchAllPages<DashboardClient>((pageIndex, pageSize) =>
-      this.listDashboard({ pageIndex, pageSize }).pipe(
+      // Pickers need every client — including those whose contracts are all
+      // cash, which `GET /clients` hides by default.
+      this.listDashboard({ pageIndex, pageSize, includeCashOnly: true }).pipe(
         map((res) => asPaged<DashboardClient>(res?.clients)),
       ),
     );
@@ -211,6 +213,7 @@ export class CustomersService {
       search: query.search?.trim() || undefined,
       onlyOverdue: query.onlyOverdue ? true : undefined,
       isActive: query.isActive ?? undefined,
+      includeCashOnly: query.includeCashOnly ? true : undefined,
     };
   }
 

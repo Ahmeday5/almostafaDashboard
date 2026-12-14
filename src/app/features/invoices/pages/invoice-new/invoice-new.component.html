@@ -19,14 +19,10 @@
       <div class="card w-auto">
         <div class="ct iv-card-title">بيانات الفاتورة</div>
 
-        <div class="iv-mode" role="radiogroup" aria-label="نوع الأصناف">
-          <button type="button" class="iv-mode-btn" [class.active]="!isManual()" [disabled]="isEdit()"
-            (click)="setMode('warehouse')">أصناف من المخزن</button>
-          <button type="button" class="iv-mode-btn" [class.active]="isManual()" [disabled]="isEdit()"
-            (click)="setMode('manual')">كتابة الأصناف يدوياً</button>
-        </div>
         @if (isManual()) {
-        <small class="iv-hint d-block mb-2">الأصناف اليدوية لا ترتبط بمخزن ولا تُحدِّث المخزون، وتُحفظ الفاتورة نهائية مباشرة.</small>
+        <small class="iv-hint d-block mb-2">فاتورة يدوية قديمة بدون مخزن — تُعدَّل كما هي.</small>
+        } @else {
+        <small class="iv-hint d-block mb-2">يمكنك الجمع في نفس الفاتورة بين أصناف من المخزون وأصناف تكتبها يدوياً، وكلها تُسجَّل على المخزن المختار.</small>
         }
 
         <div class="fg3">
@@ -135,19 +131,19 @@
             </div>
             }
 
-            <input type="number" min="0" step="any" inputmode="decimal" formControlName="quantity"
+            <input type="number" min="0.001" [step]="quantityStep" inputmode="decimal" formControlName="quantity"
               (input)="onLineFieldChange(idx, 'quantity', $any($event.target).value)" />
 
-            <input type="number" min="0" step="any" inputmode="decimal" formControlName="unitPrice"
+            <input type="number" min="0" [step]="moneyStep" inputmode="decimal" formControlName="unitPrice"
               (input)="onLineFieldChange(idx, 'unitPrice', $any($event.target).value)" />
 
-            <input type="number" min="0" step="any" inputmode="decimal" formControlName="discountAmount"
+            <input type="number" min="0" [step]="moneyStep" inputmode="decimal" formControlName="discountAmount"
               (input)="onLineFieldChange(idx, 'discountAmount', $any($event.target).value)" />
 
             <input type="text" maxlength="1000" formControlName="notes" placeholder="(اختياري)"
               (input)="onLineNotesChange(idx, $any($event.target).value)" />
 
-            <input readonly class="fl-ro iv-line-total" [value]="lineTotal(idx) | currencyAr: true" />
+            <input readonly class="fl-ro iv-line-total" [value]="lineTotal(idx) | preciseCurrencyAr" />
 
             <button type="button" class="del-btn" [disabled]="items.length === 1" (click)="removeLine(idx)">×</button>
           </div>
@@ -175,26 +171,26 @@
         <div class="iv-summary-box">
           <div class="sr">
             <span class="iv-muted">إجمالي الأصناف</span>
-            <span>{{ subtotal() | currencyAr: true }}</span>
+            <span>{{ subtotal() | preciseCurrencyAr }}</span>
           </div>
           <div class="sr">
             <span class="iv-muted">الخصم</span>
-            <span class="iv-disc">− {{ discountAmount() | currencyAr: true }}</span>
+            <span class="iv-disc">− {{ discountAmount() | preciseCurrencyAr }}</span>
           </div>
           <div class="sr iv-total-row">
             <span>الإجمالي</span>
-            <span>{{ grandTotal() | currencyAr: true }}</span>
+            <span>{{ grandTotal() | preciseCurrencyAr }}</span>
           </div>
         </div>
 
         <div class="fg2">
           <div class="fl">
             <label>المدفوع الآن</label>
-            <input type="number" min="0" step="any" inputmode="decimal" formControlName="paidAmount" />
+            <input type="number" min="0" [step]="moneyStep" inputmode="decimal" formControlName="paidAmount" />
           </div>
           <div class="fl">
             <label>الباقي للمورد</label>
-            <input readonly class="fl-ro iv-rem-input" [value]="remaining() | currencyAr: true" />
+            <input readonly class="fl-ro iv-rem-input" [value]="remaining() | preciseCurrencyAr" />
           </div>
         </div>
 

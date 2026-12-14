@@ -23,6 +23,12 @@ import {
 } from '../../models/catalog.model';
 import { CatalogService } from '../../services/catalog.service';
 import { RepsService } from '../../../reps/services/reps.service';
+import { AuthService } from '../../../../core/services/auth.service';
+import {
+  COMMISSION_PERCENT_VALIDATORS,
+  readCommissionPercent,
+  repDefaultCommission,
+} from '../../../contracts/utils/contract-terms.util';
 
 @Component({
   selector: 'app-convert-to-contract-modal',
@@ -53,6 +59,12 @@ export class ConvertToContractModalComponent {
   private readonly treasuryService = inject(TreasuryService);
   private readonly toast = inject(ToastService);
   private readonly repService = inject(RepsService);
+  private readonly auth = inject(AuthService);
+
+  /** Admin-only — a representative's own conversion always uses their default rate. */
+  protected readonly isAdmin = computed(() => this.auth.currentUser()?.role !== 'Representative');
+  protected readonly selectedRepId = signal(0);
+  protected readonly showCommission = computed(() => this.isAdmin() && this.selectedRepId() > 0);
 
   // ── reactive state ──
   protected readonly submitting = signal(false);
@@ -75,6 +87,7 @@ export class ConvertToContractModalComponent {
     warehouseId: [0, [Validators.required, Validators.min(1)]],
     treasuryId: [0, [Validators.required, Validators.min(1)]],
     representativeId: [0],
+    representativeCommissionPercent: [null as number | null, COMMISSION_PERCENT_VALIDATORS],
     dateOfSale: ['', [Validators.required]],
     firstInstallmentDate: ['', [Validators.required]],
     notes: [''],
@@ -92,6 +105,19 @@ export class ConvertToContractModalComponent {
       },
       { allowSignalWrites: true },
     );
+
+    this.form.controls.representativeId.valueChanges.subscribe((id) => this.onRepresentativeChange(Number(id) || 0));
+  }
+
+  /** Seeds "نسبة المندوب %" with the representative's default rate (still editable). */
+  private onRepresentativeChange(repId: number): void {
+    this.selectedRepId.set(repId);
+    const ctrl = this.form.controls.representativeCommissionPercent;
+    ctrl.setValue(null);
+    if (!repId || !this.isAdmin()) return;
+    repDefaultCommission(this.repService, repId).subscribe((pct) => {
+      if (Number(this.form.controls.representativeId.value) === repId) ctrl.setValue(pct);
+    });
   }
 
   // ─────────────── public template handlers ───────────────
@@ -118,6 +144,10 @@ export class ConvertToContractModalComponent {
       firstInstallmentDate: raw.firstInstallmentDate,
       notes: raw.notes?.trim() ?? '',
     };
+    const commission = readCommissionPercent(this.form.controls.representativeCommissionPercent);
+    if (payload.representativeId && this.isAdmin() && commission !== null) {
+      payload.representativeCommissionPercent = commission;
+    }
 
     this.serverError.set(null);
     this.submitting.set(true);
@@ -158,6 +188,7 @@ export class ConvertToContractModalComponent {
       warehouseId: 0,
       treasuryId: 0,
       representativeId: 0,
+      representativeCommissionPercent: null,
       dateOfSale: today,
       firstInstallmentDate: inOneMonth,
       notes: '',

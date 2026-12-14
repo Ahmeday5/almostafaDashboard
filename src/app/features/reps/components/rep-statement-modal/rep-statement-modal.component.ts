@@ -299,8 +299,17 @@ export class RepStatementModalComponent {
         ...(mgmt
           ? []
           : ([
-              { key: 'representativeCommission', header: 'نسبة المندوب', align: 'end', format: 'currency' },
-              { key: 'commission', header: 'العمولة المستحقة', align: 'end', format: 'currency', bold: true },
+              {
+                key: (r) =>
+                  r.representativeCommissionPercent !== null && r.representativeCommissionPercent !== undefined
+                    ? `${r.representativeCommissionPercent}%`
+                    : '—',
+                header: 'نسبة المندوب %',
+                align: 'center',
+              },
+              // Signed: a loss-making contract yields a negative commission.
+              { key: (r) => this.fmtCurrency(r.representativeCommission), header: 'عمولة المندوب', align: 'end' },
+              { key: (r) => this.fmtCurrency(r.commission), header: 'العمولة المستحقة', align: 'end', bold: true },
             ] satisfies PrintColumn<RepStatementContractRow>[])),
         { key: 'status', header: 'الحالة', align: 'center', format: (v) => contractStatusLabel(v as string) },
         { key: 'dateOfSale', header: 'تاريخ البيع', align: 'center', format: 'shortDate' },
@@ -322,7 +331,9 @@ export class RepStatementModalComponent {
               money(totals.profit),
               money(totals.collectedProfit),
               money(totals.remainingProfit),
-              ...(mgmt ? [] : [money(totals.representativeCommission), money(totals.commission)]),
+              ...(mgmt
+                ? []
+                : [null, this.fmtCurrency(totals.representativeCommission), this.fmtCurrency(totals.commission)]),
               null,
               null,
             ],

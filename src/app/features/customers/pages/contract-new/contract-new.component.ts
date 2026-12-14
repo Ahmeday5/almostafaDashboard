@@ -47,6 +47,14 @@ import {
   UpdateContractFormState,
 } from '../../../contracts/models/contract.model';
 import { ContractDetails } from '../../models/client-statement.model';
+import { PaymentType, isCashContract } from '../../../contracts/constants/payment-type.const';
+import { ContractTypeSelectorComponent } from '../../../contracts/components/contract-type-selector/contract-type-selector.component';
+import {
+  COMMISSION_PERCENT_VALIDATORS,
+  applyPaymentTypeToForm,
+  readCommissionPercent,
+  repDefaultCommission,
+} from '../../../contracts/utils/contract-terms.util';
 import { DashboardClient } from '../../models/dashboard-client.model';
 import { LookupItem } from '../../../../core/models/lookup.model';
 
@@ -70,6 +78,7 @@ export interface ItemBreakdown {
     LoaderComponent,
     SearchableSelectComponent,
     ContractPrintModalComponent,
+    ContractTypeSelectorComponent,
   ],
   templateUrl: './contract-new.component.html',
   styleUrl: './contract-new.component.scss',
@@ -127,11 +136,15 @@ export class ContractNewComponent implements OnInit {
     { value: 'SemiAnnual', label: 'نصف سنوي' },
   ];
 
+  /** Admin-only: a representative's own contracts always use their default rate. */
+  protected readonly isAdmin = computed(() => this.auth.currentUser()?.role !== 'Representative');
+
   // ── prefill guard ──
   private prefilling = false;
 
   // ── form ──
   protected readonly form = this.fb.nonNullable.group({
+    paymentType: [PaymentType.Installment, [Validators.required]],
     clientId: [null as number | null, [Validators.required]],
     items: this.fb.array([this.createItemGroup()]),
     dateOfSale: [this.todayStr(), [Validators.required]],
@@ -145,6 +158,7 @@ export class ContractNewComponent implements OnInit {
     firstInstallmentDate: [this.nextMonthStr(), [Validators.required]],
     treasuryId: [null as number | null, [Validators.required]],
     representativeId: [null as number | null],
+    representativeCommissionPercent: [null as number | null, COMMISSION_PERCENT_VALIDATORS],
     notes: [''],
   });
 
@@ -152,6 +166,15 @@ export class ContractNewComponent implements OnInit {
   private readonly values = toSignal(this.form.valueChanges, {
     initialValue: this.form.getRawValue(),
   });
+
+  protected readonly isCash = computed(
+    () => this.values().paymentType === PaymentType.Cash,
+  );
+
+  /** "نسبة المندوب %" — only for an admin, and only once a representative is chosen. */
+  protected readonly showCommission = computed(
+    () => this.isAdmin() && Number(this.values().representativeId ?? 0) > 0,
+  );
 
   /** Per-item breakdown: product name × qty × unit price. */
   protected readonly itemBreakdowns = computed<ItemBreakdown[]>(() => {
@@ -196,6 +219,10 @@ export class ContractNewComponent implements OnInit {
       this.syncInstallmentControlState(custom);
     });
     this.form.valueChanges.subscribe(() => this.calculateInstallment());
+    this.form.controls.paymentType.valueChanges.subscribe((type) => this.onPaymentTypeChange(type));
+    this.form.controls.representativeId.valueChanges.subscribe((id) => {
+      if (!this.prefilling) this.prefillCommission(id);
+    });
     this.watchItemChanges(this.itemsArray.at(0) as FormGroup, 0);
     this.syncInstallmentControlState(false);
   }
@@ -262,6 +289,12 @@ export class ContractNewComponent implements OnInit {
   }
 
   private prefillFromDetails(d: ContractDetails): void {
+    // A cash contract is final — the API rejects any edit of it.
+    if (isCashContract(d.contract.paymentType)) {
+      this.toast.error('لا يمكن تعديل عقد كاش');
+      this.router.navigate(['/customers/statement'], { queryParams: { clientId: d.client.id } });
+      return;
+    }
     this.prefilling = true;
 
     while (this.itemsArray.length > 0) this.itemsArray.removeAt(0);
@@ -292,7 +325,9 @@ export class ContractNewComponent implements OnInit {
       paymentFrequency: d.contract.paymentFrequency as ContractPaymentFrequency,
       firstInstallmentDate: d.contract.firstInstallmentDate.split('T')[0],
       treasuryId: d.contract.treasuryId ?? null,
+      paymentType: PaymentType.Installment,
       representativeId: d.representative?.id ?? null,
+      representativeCommissionPercent: d.contract.representativeCommissionPercent ?? null,
       notes: d.contract.notes ?? '',
     });
     this.prefilling = false;
@@ -358,7 +393,7 @@ export class ContractNewComponent implements OnInit {
   }
 
   private calculateInstallment(): void {
-    if (this.form.get('isCustomInstallmentAmount')?.value) return;
+    if (this.isCashSelected() || this.form.get('isCustomInstallmentAmount')?.value) return;
 
     const cashPrice = Number(this.form.get('cashPrice')?.value ?? 0);
     const downPayment = Number(this.form.get('downPayment')?.value ?? 0);
@@ -375,9 +410,35 @@ export class ContractNewComponent implements OnInit {
     );
   }
 
+  private isCashSelected(): boolean {
+    return this.form.controls.paymentType.value === PaymentType.Cash;
+  }
+
+  private onPaymentTypeChange(type: PaymentType): void {
+    applyPaymentTypeToForm(this.form, type);
+    if (type === PaymentType.Installment) {
+      this.syncInstallmentControlState(this.form.controls.isCustomInstallmentAmount.value);
+    }
+  }
+
+  /** Seeds the override with the representative's default rate (still editable). */
+  private prefillCommission(repId: number | null): void {
+    const ctrl = this.form.controls.representativeCommissionPercent;
+    if (!repId || !this.isAdmin()) {
+      ctrl.setValue(null, { emitEvent: false });
+      return;
+    }
+    repDefaultCommission(this.repsService, Number(repId)).subscribe((pct) => {
+      // Ignore a late answer for a representative that is no longer selected.
+      if (Number(this.form.controls.representativeId.value) === Number(repId)) {
+        ctrl.setValue(pct, { emitEvent: false });
+      }
+    });
+  }
+
   private syncInstallmentControlState(isCustom: boolean | null | undefined): void {
     const amountCtrl = this.form.get('installmentAmount');
-    if (!amountCtrl) return;
+    if (!amountCtrl || this.isCashSelected()) return;
 
     if (isCustom) {
       amountCtrl.enable({ emitEvent: false });
@@ -400,7 +461,7 @@ export class ContractNewComponent implements OnInit {
       return;
     }
 
-    if (this.form.get('isCustomInstallmentAmount')?.value && this.getLastInstallmentPreview() < 0) {
+    if (!this.isCashSelected() && this.form.get('isCustomInstallmentAmount')?.value && this.getLastInstallmentPreview() < 0) {
       this.toast.error('قيمة القسط المدخلة أكبر من إجمالي العقد المتوقع لعدد الأقساط المحدد.');
       return;
     }
@@ -415,7 +476,8 @@ export class ContractNewComponent implements OnInit {
       quantity: Number(item.quantity),
     }));
 
-    const sharedFields = {
+    const payload: ContractFormState = {
+      paymentType: raw.paymentType,
       clientId: Number(raw.clientId),
       items,
       dateOfSale: new Date(raw.dateOfSale).toISOString(),
@@ -428,15 +490,15 @@ export class ContractNewComponent implements OnInit {
       firstInstallmentDate: new Date(raw.firstInstallmentDate).toISOString(),
       treasuryId: Number(raw.treasuryId),
       representativeId: raw.representativeId ? Number(raw.representativeId) : null,
+      representativeCommissionPercent: this.isAdmin()
+        ? readCommissionPercent(this.form.controls.representativeCommissionPercent)
+        : null,
+      isCustomInstallmentAmount: !!raw.isCustomInstallmentAmount,
       notes: raw.notes?.trim() || '',
-    } as const;
-
-    const payloadWithCustomFlag = raw.isCustomInstallmentAmount
-      ? { ...sharedFields, isCustomInstallmentAmount: true }
-      : sharedFields;
+    };
 
     if (id) {
-      const updateForm: UpdateContractFormState = payloadWithCustomFlag as UpdateContractFormState;
+      const updateForm: UpdateContractFormState = payload;
       this.contractsService
         .update(id, updateForm)
         .pipe(finalize(() => this.isSaving.set(false)))
@@ -451,8 +513,6 @@ export class ContractNewComponent implements OnInit {
         });
       return;
     }
-
-    const payload: ContractFormState = payloadWithCustomFlag as ContractFormState;
 
     this.contractsService
       .create(payload)
@@ -472,12 +532,13 @@ export class ContractNewComponent implements OnInit {
 
   protected closePrintModal(): void {
     this.printContractId.set(null);
-    this.router.navigate(['/customers/customer-list']);
+    this.router.navigate(['/contracts']);
   }
 
   protected reset(): void {
     while (this.itemsArray.length > 1) this.itemsArray.removeAt(1);
     this.form.reset({
+      paymentType: PaymentType.Installment,
       clientId: null,
       dateOfSale: this.todayStr(),
       cashPrice: 0,
@@ -490,8 +551,10 @@ export class ContractNewComponent implements OnInit {
       firstInstallmentDate: this.nextMonthStr(),
       treasuryId: null,
       representativeId: null,
+      representativeCommissionPercent: null,
       notes: '',
     });
+    applyPaymentTypeToForm(this.form, PaymentType.Installment);
     this.syncInstallmentControlState(false);
     this.itemsArray.at(0)?.reset({ productId: null, warehouseId: null, quantity: 1, sellPrice: 0 });
   }
@@ -512,6 +575,7 @@ export class ContractNewComponent implements OnInit {
       paymentFrequency: 'طريقة التقسيط',
       firstInstallmentDate: 'تاريخ أول قسط',
       treasuryId: 'الخزينة',
+      representativeCommissionPercent: 'نسبة المندوب %',
     };
     for (const [key, label] of Object.entries(labels)) {
       if (this.form.get(key)?.invalid) return `يرجى مراجعة الحقل: ${label}`;

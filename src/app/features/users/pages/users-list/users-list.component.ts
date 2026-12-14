@@ -13,12 +13,13 @@ import { AppUserFormModalComponent } from '../../components/app-user-form-modal/
 import { FormMode } from '../../../../shared/models/form-mode.model';
 import { DialogService } from '../../../../core/services/dialog.service';
 import { ToastService } from '../../../../core/services/toast.service';
+import { AuthService } from '../../../../core/services/auth.service';
+import { apiErrorToMessage } from '../../../../core/utils/api-error.util';
 import { ApiError } from '../../../../core/models/api-response.model';
 import { roleLabel } from '../../../../core/constants/user-roles.const';
 import { BadgeType } from '../../../../shared/components/badge/badge.component';
 import { PERMISSIONS } from '../../../../core/constants/permissions.const';
 import { HasPermissionDirective } from '../../../../shared/directives/has-permission.directive';
-import { AuthService } from '../../../../core/services/auth.service';
 import { RepsService } from '../../../reps/services/reps.service';
 import { RepStatementModalComponent } from '../../../reps/components/rep-statement-modal/rep-statement-modal.component';
 
@@ -207,6 +208,44 @@ export class UsersListComponent implements OnInit {
 
   protected getRoleBadge(roleId: string): BadgeType {
     return ROLE_BADGE_MAP[roleId] ?? 'info';
+  }
+
+  // ─────────── impersonation ───────────
+
+  /** Representative row currently being signed into. */
+  protected readonly impersonatingId = signal<string | null>(null);
+
+  /**
+   * "دخول" is offered for representatives only, to holders of UserManagement,
+   * and never from inside an impersonated session (the API rejects chaining).
+   */
+  protected canImpersonate(u: AppUser): boolean {
+    return (
+      this.isRepresentative(u) &&
+      !this.auth.isImpersonating() &&
+      this.auth.hasPermission(PERMISSIONS.userManagement)
+    );
+  }
+
+  protected async confirmImpersonate(u: AppUser): Promise<void> {
+    if (this.impersonatingId() !== null) return;
+    const ok = await this.dialog.confirm({
+      title: 'الدخول بحساب المندوب',
+      message: `سيتم فتح النظام بحساب المندوب ${u.email} وصلاحياته. يمكنك الرجوع لحسابك في أي وقت.`,
+      confirmText: 'دخول',
+      cancelText: 'إلغاء',
+      type: 'warning',
+    });
+    if (!ok) return;
+
+    this.impersonatingId.set(u.id);
+    // On success the app reboots on the home page as the representative.
+    this.auth.startImpersonation(u.id).subscribe({
+      error: (err: ApiError) => {
+        this.impersonatingId.set(null);
+        this.toast.error(apiErrorToMessage(err, 'تعذّر الدخول بحساب المندوب'));
+      },
+    });
   }
 
   protected initials(email: string): string {

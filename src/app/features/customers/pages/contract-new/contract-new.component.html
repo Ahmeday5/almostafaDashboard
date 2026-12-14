@@ -6,10 +6,10 @@
     } @else {
       <div class="pgt">عقد بيع جديد من المخزن</div>
     }
-    <div class="pgs">إضافة عقد تقسيط جديد لعميل وربطه بمنتج من المخزن</div>
+    <div class="pgs">عقد بيع كاش أو آجل لعميل، مرتبط بمنتجات من المخزن</div>
   </div>
   <div class="d-flex gap-2 align-items-center">
-    <a routerLink="/customers/customer-list" class="btn btn-sm">إلغاء</a>
+    <a routerLink="/contracts" class="btn btn-sm">إلغاء</a>
     <button
       type="button"
       class="btn btn-sm btn-bl d-inline-flex align-items-center gap-2"
@@ -39,6 +39,13 @@
       <div class="card">
         <div class="ct">بيانات العميل</div>
         <div class="row g-3 mt-1">
+          <div class="col-12">
+            <label class="form-label d-block">نوع العقد <span class="text-danger">*</span></label>
+            <app-contract-type-selector formControlName="paymentType" [locked]="isEditMode()" />
+            @if (isCash()) {
+              <div class="small text-muted mt-1">العقد الكاش يُسجَّل مكتملاً فور الحفظ ولا يمكن تعديله لاحقاً.</div>
+            }
+          </div>
           <div class="col-12 col-sm-6">
             <label class="form-label">العميل <span class="text-danger">*</span></label>
             <app-searchable-select
@@ -58,6 +65,18 @@
               [options]="representativeOptions()"
             />
           </div>
+          @if (showCommission()) {
+          <div class="col-12 col-sm-6">
+            <label class="form-label">نسبة المندوب % <span class="cn-opt">(فارغ = النسبة الافتراضية)</span></label>
+            <div class="input-group">
+              <input type="number" class="form-control" formControlName="representativeCommissionPercent"
+                min="0" max="100" step="0.01" inputmode="decimal" dir="ltr"
+                [class.is-invalid]="isInvalid('representativeCommissionPercent')" />
+              <span class="input-group-text">%</span>
+            </div>
+            <app-form-error [control]="form.controls.representativeCommissionPercent" label="نسبة المندوب" />
+          </div>
+          }
         </div>
       </div>
 
@@ -102,7 +121,7 @@
                 </div>
                 <div class="col-12 col-sm-2">
                   <label class="form-label">الكمية</label>
-                  <input type="number" class="form-control" formControlName="quantity" min="0.001" step="any" inputmode="decimal" dir="ltr" />
+                  <input type="number" class="form-control" formControlName="quantity" min="0.001" step="0.001" inputmode="decimal" dir="ltr" />
                 </div>
               </div>
               @if (itemBreakdowns()[i] && itemBreakdowns()[i].unitPrice > 0) {
@@ -124,10 +143,12 @@
             <label class="form-label">تاريخ البيع <span class="text-danger">*</span></label>
             <input type="date" class="form-control" formControlName="dateOfSale" dir="ltr" />
           </div>
+          @if (!isCash()) {
           <div class="col-12 col-sm-6">
             <label class="form-label">تاريخ أول قسط <span class="text-danger">*</span></label>
             <input type="date" class="form-control" formControlName="firstInstallmentDate" dir="ltr" />
           </div>
+          }
           <div class="col-12">
             <label class="form-label">ملاحظات <span class="cn-opt">(اختياري)</span></label>
             <textarea class="form-control" rows="2" formControlName="notes" placeholder="أي ملاحظات إضافية..."></textarea>
@@ -179,6 +200,7 @@
             }
           </div>
 
+          @if (!isCash()) {
           <div>
             <label class="form-label">المقدم المدفوع</label>
             <div class="input-group">
@@ -243,8 +265,10 @@
             }
           }
 
+          }
+
           <div>
-            <label class="form-label">الخزنة <span class="text-danger">*</span></label>
+            <label class="form-label">{{ isCash() ? 'الخزنة المستلِمة للمبلغ' : 'الخزنة' }} <span class="text-danger">*</span></label>
             <app-searchable-select
               formControlName="treasuryId"
               placeholder="اختر الخزنة"
@@ -261,6 +285,12 @@
             <span>سعر البيع كاش</span>
             <span dir="ltr">{{ summary().cashPrice | currencyAr }}</span>
           </div>
+          @if (isCash()) {
+          <div class="ct2">
+            <span>إجمالي العقد (كاش)</span>
+            <span dir="ltr">{{ summary().cashPrice | currencyAr }}</span>
+          </div>
+          } @else {
           <div class="cr">
             <span>المقدم</span>
             <span dir="ltr">{{ summary().downPayment | currencyAr }}</span>
@@ -281,6 +311,7 @@
             <span>القسط × {{ summary().count }}</span>
             <span dir="ltr">{{ summary().installmentAmt | currencyAr }}</span>
           </div>
+          }
         </div>
 
         <!-- Actions -->

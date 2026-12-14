@@ -1,6 +1,6 @@
 <app-modal
   [open]="open()"
-  title="إضافة سند"
+  [title]="isEdit() ? 'تعديل السند ' + voucher()!.voucherNumber : 'إضافة سند'"
   size="md"
   [closeOnBackdrop]="!submitting()"
   [closeOnEsc]="!submitting()"
@@ -10,16 +10,11 @@
     <div class="row g-3">
       <div class="col-12 col-md-6">
         <label class="form-label">نوع السند</label>
-        <select
-          class="form-select"
-          formControlName="type"
-          [class.is-invalid]="isInvalid('type')"
-        >
+        <select class="form-select" formControlName="type">
           @for (opt of typeOptions; track opt.value) {
-            <option [value]="opt.value">{{ opt.label }}</option>
+            <option [ngValue]="opt.value">{{ opt.label }}</option>
           }
         </select>
-        <app-form-error [control]="form.controls.type" label="نوع السند" />
       </div>
 
       <div class="col-12 col-md-6">
@@ -44,8 +39,8 @@
           formControlName="treasuryId"
           [class.is-invalid]="isInvalid('treasuryId')"
         >
-          <option [ngValue]="0" disabled>— اختر —</option>
-          @for (t of activeTreasuries(); track t.id) {
+          <option [ngValue]="null" disabled>{{ loadingDetail() ? 'جاري التحميل...' : '— اختر —' }}</option>
+          @for (t of treasuries(); track t.id) {
             <option [ngValue]="t.id">{{ t.name }}</option>
           }
         </select>
@@ -67,31 +62,47 @@
         <label class="form-label">نوع الجهة</label>
         <select
           class="form-select"
-          formControlName="relatedPartyType"
+          [class.is-invalid]="isInvalid('relatedPartyType')"
+          [disabled]="partyLocked()"
           (change)="onPartyTypeChange($any($event.target).value)"
         >
-          @for (opt of partyTypeOptions; track opt.value) {
-            <option [value]="opt.value">{{ opt.label }}</option>
+          <option value="" [selected]="partyType() === null">كل الجهات</option>
+          @for (opt of partyTypeOptions(); track opt.value) {
+            <option [value]="opt.value" [selected]="partyType() === opt.value">{{ opt.label }}</option>
           }
         </select>
+        <app-form-error [control]="form.controls.relatedPartyType" label="نوع الجهة" />
       </div>
 
       @if (needsParty()) {
         <div class="col-12 col-md-6">
           <label class="form-label">الجهة</label>
-          <select
-            class="form-select"
-            formControlName="relatedPartyId"
-            [class.is-invalid]="isInvalid('relatedPartyId')"
-          >
-            <option [ngValue]="0" disabled>
-              {{ partyLoading() ? 'جاري التحميل...' : '— اختر —' }}
-            </option>
-            @for (p of partyList(); track p.id) {
-              <option [ngValue]="p.id">{{ p.name }}</option>
+          <app-voucher-party-picker
+            [type]="partyType()"
+            [value]="selectedParty()"
+            [disabled]="partyLocked()"
+            [invalid]="isInvalid('relatedPartyId')"
+            (partyChange)="onPartyPicked($event)"
+          />
+          <app-form-error [control]="form.controls.relatedPartyId" label="الجهة" />
+        </div>
+      }
+
+      @if (showClassification()) {
+        <div class="col-12 col-md-6">
+          <label class="form-label">التصنيف</label>
+          <select class="form-select" formControlName="capitalClassificationId">
+            <option [ngValue]="null">بدون تصنيف</option>
+            @for (c of classifications(); track c.id) {
+              <option [ngValue]="c.id">{{ c.name }}</option>
             }
           </select>
-          <app-form-error [control]="form.controls.relatedPartyId" label="الجهة" />
+        </div>
+      }
+
+      @if (partyLocked()) {
+        <div class="col-12">
+          <div class="form-text">الجهة مرتبطة بمصدر السند ولا يمكن تغييرها من هنا.</div>
         </div>
       }
 
@@ -121,13 +132,13 @@
     <button
       type="button"
       class="btn btn-bl d-inline-flex align-items-center gap-2"
-      [disabled]="submitting() || form.invalid"
+      [disabled]="submitting() || loadingDetail()"
       (click)="onSubmit()"
     >
       @if (submitting()) {
         <span class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span>
       }
-      <span>{{ submitting() ? 'جاري الحفظ...' : 'إضافة' }}</span>
+      <span>{{ submitting() ? 'جاري الحفظ...' : isEdit() ? 'حفظ التعديلات' : 'إضافة' }}</span>
     </button>
   </ng-container>
 </app-modal>

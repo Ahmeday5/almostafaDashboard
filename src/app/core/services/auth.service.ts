@@ -19,6 +19,8 @@ import { HttpCacheService } from './http-cache.service';
 import {
   AuthResponseData,
   AuthTokens,
+  ImpersonationResponseData,
+  ImpersonationSession,
   LoginRequest,
   LogoutRequest,
   MePermissionsData,
@@ -40,6 +42,11 @@ import {
 import { getJwtExpiry } from '../utils/jwt.util';
 
 const USER_KEY = 'taqseet_user';
+/** Admin session parked while impersonating — restored on exit / expiry. */
+const IMPERSONATION_KEY = 'taqseet_impersonation';
+/** One-shot notice shown after the page reload that ends an impersonation. */
+const IMPERSONATION_NOTICE_KEY = 'taqseet_impersonation_notice';
+const IMPERSONATION_EXPIRED_MSG = 'انتهت جلسة الدخول بحساب المندوب — تمت العودة إلى حسابك';
 /** Refresh this many ms BEFORE the access token actually expires. */
 const REFRESH_BUFFER_MS = 60 * 1000;
 /** Lower bound for the proactive refresh timer to avoid timer storms on edge cases. */
@@ -74,6 +81,7 @@ const AUTH_FATAL_STATUSES: ReadonlySet<number> = new Set([400, 401, 403]);
 
 type CrossTabMessage =
   | { type: 'session-updated'; from: string }
+  | { type: 'identity-switched'; from: string }
   | { type: 'logged-out'; from: string };
 
 export interface LoginInput {
@@ -112,6 +120,19 @@ export class AuthService {
     () => new Set(this.currentUserSignal()?.permissions ?? []),
   );
 
+  /**
+   * Present while an admin is acting as another user (`POST
+   * app-users/{id}/impersonate`). Persisted so a reload keeps both the
+   * impersonated session and the way back.
+   */
+  private readonly impersonationSignal = signal<ImpersonationSession | null>(
+    this.storage.getJson<ImpersonationSession>(IMPERSONATION_KEY),
+  );
+  readonly impersonation = this.impersonationSignal.asReadonly();
+  readonly isImpersonating = computed(() => !!this.impersonationSignal());
+  private impersonationTimerId: ReturnType<typeof setTimeout> | null = null;
+  private endingImpersonation = false;
+
   /** Shared in-flight refresh — collapses concurrent callers in this tab. */
   private inflightRefresh: Observable<AuthTokens> | null = null;
   private refreshTimerId: ReturnType<typeof setTimeout> | null = null;
@@ -135,6 +156,7 @@ export class AuthService {
   constructor() {
     this.initCrossTabSync();
     this.initVisibilityRecovery();
+    this.flushImpersonationNotice();
     if (this.isLoggedIn()) {
       this.scheduleProactiveRefresh();
     }
@@ -202,7 +224,8 @@ export class AuthService {
     this.sessionDead = true;
 
     const { redirect = true, callApi = true, reason } = opts;
-    const refreshToken = this.getRefreshToken();
+    const refreshToken =
+      this.getRefreshToken() ?? this.impersonationSignal()?.admin.refreshToken ?? null;
 
     if (callApi && refreshToken) {
       const payload: LogoutRequest = { refreshToken };
@@ -244,6 +267,13 @@ export class AuthService {
    * rotated the token while we were waiting, we skip the network entirely.
    */
   refreshToken(): Observable<AuthTokens> {
+    // Impersonation tokens carry no refresh token and must never be extended:
+    // the only recovery from an expired / rejected one is the admin session.
+    if (this.isImpersonating()) {
+      this.endImpersonation(IMPERSONATION_EXPIRED_MSG);
+      return throwError(() => this.makeAuthError('Impersonation session ended'));
+    }
+
     if (this.inflightRefresh) return this.inflightRefresh;
 
     // Session was already declared dead — don't try to refresh, and
@@ -280,7 +310,107 @@ export class AuthService {
   }
 
   isLoggedIn(): boolean {
-    return !!this.getAccessToken() && !!this.getRefreshToken();
+    if (!this.getAccessToken()) return false;
+    return !!this.getRefreshToken() || this.isImpersonating();
+  }
+
+  // ──────────────────────── impersonation ────────────────────────
+
+  /**
+   * Signs in as `userId` (a Representative) on behalf of the current admin.
+   * The admin's tokens + user are parked under {@link IMPERSONATION_KEY}
+   * BEFORE the swap so the way back survives a crash or reload; the app then
+   * reboots on the home page so no in-memory state of the admin leaks into
+   * the impersonated session.
+   */
+  startImpersonation(userId: string): Observable<void> {
+    const accessToken = this.getAccessToken();
+    const refreshToken = this.getRefreshToken();
+    const admin = this.currentUserSignal();
+    if (this.isImpersonating() || !accessToken || !refreshToken || !admin) {
+      return throwError(() => this.makeAuthError('لا يمكن الدخول بحساب آخر من هذه الجلسة'));
+    }
+
+    return this.api
+      .post<ImpersonationResponseData>(API_ENDPOINTS.appUsers.impersonate(userId), null, {
+        context: withInlineHandling(),
+      })
+      .pipe(
+        map((data) => {
+          const session: ImpersonationSession = {
+            admin: { accessToken, refreshToken, user: admin },
+            impersonatedUserId: data.userId,
+            impersonatedUserName: data.userName?.trim() || 'مندوب',
+            impersonatedByUserId: data.impersonatedByUserId,
+            expiresAt: this.resolveExpiry(data.accessToken, data.expiresAtUtc),
+          };
+          this.cancelScheduledRefresh();
+          this.storage.setJson(IMPERSONATION_KEY, session);
+          this.storage.set(environment.tokenKey, data.accessToken);
+          this.storage.remove(environment.refreshTokenKey);
+          this.storage.setJson(USER_KEY, this.toUser(data));
+          this.switchIdentity();
+        }),
+      );
+  }
+
+  /**
+   * Drops the impersonated session and reinstates the parked admin session.
+   * Called by the banner's "رجوع لحسابي", on token expiry and on any 401
+   * (via {@link refreshToken}). Idempotent.
+   */
+  endImpersonation(notice?: string): void {
+    const session = this.impersonationSignal();
+    if (!session || this.endingImpersonation) return;
+    this.endingImpersonation = true;
+    this.clearImpersonationTimer();
+
+    this.storage.set(environment.tokenKey, session.admin.accessToken);
+    this.storage.set(environment.refreshTokenKey, session.admin.refreshToken);
+    this.storage.setJson(USER_KEY, session.admin.user);
+    this.storage.remove(IMPERSONATION_KEY);
+    if (notice) this.storage.set(IMPERSONATION_NOTICE_KEY, notice);
+    this.switchIdentity();
+  }
+
+  /** Common tail of every identity swap: purge caches, sync tabs, reboot on home. */
+  private switchIdentity(): void {
+    this.httpCache.clear();
+    this.broadcast({ type: 'identity-switched', from: this.tabId });
+    window.location.replace(document.baseURI);
+  }
+
+  /** Arms the auto-exit at the impersonation token's expiry. */
+  private scheduleImpersonationExpiry(): void {
+    this.clearImpersonationTimer();
+    const session = this.impersonationSignal();
+    if (!session) return;
+
+    const remainingMs = session.expiresAt - Date.now();
+    if (remainingMs <= 0) {
+      this.endImpersonation(IMPERSONATION_EXPIRED_MSG);
+      return;
+    }
+    this.zone.runOutsideAngular(() => {
+      this.impersonationTimerId = setTimeout(
+        () => this.zone.run(() => this.endImpersonation(IMPERSONATION_EXPIRED_MSG)),
+        Math.min(remainingMs, MAX_SETTIMEOUT_DELAY_MS),
+      );
+    });
+  }
+
+  private clearImpersonationTimer(): void {
+    if (this.impersonationTimerId !== null) {
+      clearTimeout(this.impersonationTimerId);
+      this.impersonationTimerId = null;
+    }
+  }
+
+  private flushImpersonationNotice(): void {
+    const notice = this.storage.get(IMPERSONATION_NOTICE_KEY);
+    if (!notice) return;
+    this.storage.remove(IMPERSONATION_NOTICE_KEY);
+    this.toast.info(notice);
   }
 
   hasRole(role: UserRole): boolean {
@@ -489,6 +619,9 @@ export class AuthService {
     this.storage.remove(environment.tokenKey);
     this.storage.remove(environment.refreshTokenKey);
     this.storage.remove(USER_KEY);
+    this.storage.remove(IMPERSONATION_KEY);
+    this.impersonationSignal.set(null);
+    this.clearImpersonationTimer();
     this.currentUserSignal.set(null);
     this.cancelScheduledRefresh();
     this.inflightRefresh = null;
@@ -530,7 +663,11 @@ export class AuthService {
     };
   }
 
-  private toUser(data: AuthResponseData): User {
+  private toUser(
+    data: Pick<AuthResponseData, 'userId' | 'userName' | 'userType' | 'role' | 'permissions'> & {
+      email?: string | null;
+    },
+  ): User {
     const userName =
       data.userName?.trim() ||
       data.email?.split('@')[0] ||
@@ -628,6 +765,12 @@ export class AuthService {
 
   private scheduleProactiveRefresh(): void {
     this.cancelScheduledRefresh();
+
+    // Impersonated sessions are never refreshed — they simply end at expiry.
+    if (this.isImpersonating()) {
+      this.scheduleImpersonationExpiry();
+      return;
+    }
 
     const accessToken = this.getAccessToken();
     if (!accessToken) return;
@@ -767,6 +910,13 @@ export class AuthService {
       this.sessionDead = true;
       this.clearLocalSession();
       this.navigateToLogin();
+      return;
+    }
+
+    if (msg.type === 'identity-switched') {
+      // Another tab entered / left an impersonation — this tab's in-memory
+      // state belongs to the previous identity, so reboot it.
+      window.location.reload();
       return;
     }
 

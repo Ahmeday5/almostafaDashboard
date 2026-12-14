@@ -17,13 +17,8 @@ export const customersRoutes: Routes = [
             (m) => m.CustomersListComponent,
           ),
       },
-      {
-        path: 'contract',
-        loadComponent: () =>
-          import('./pages/contract-new/contract-new.component').then(
-            (m) => m.ContractNewComponent,
-          ),
-      },
+      // Sales moved to their own screen — keep old links (and `?editId=`) working.
+      { path: 'contract', redirectTo: '/contracts/new', pathMatch: 'full' },
       {
         path: 'payment',
         loadComponent: () =>

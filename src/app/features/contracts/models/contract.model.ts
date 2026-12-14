@@ -1,43 +1,4 @@
-export interface Contract {
-  id: string;
-  customerName: string;
-  nationalId: string;
-  phone: string;
-  address: string;
-  contractDate: string;
-  productDesc: string;
-  serialNumber: string;
-  costPrice: number;
-  cashPrice: number;
-  downPayment: number;
-  profitRate: number;
-  profitAmount: number;
-  totalAmount: number;
-  installmentAmount: number;
-  installmentsCount: number;
-  period: string;
-  firstInstallmentDate: string;
-  repName: string;
-  witnessName: string;
-  notes: string;
-}
-
-export interface ContractFormData {
-  customerId: string;
-  productDesc: string;
-  cashPrice: number;
-  downPayment: number;
-  profitRate: number;
-  installmentsCount: number;
-  period: string;
-  witnessName: string;
-}
-
-// ─────────────────────────────────────────────────────────────────
-//  Live API: POST /dashboard/contracts
-//  Direct installment-contract creation (separate from the
-//  client-order conversion flow).
-// ─────────────────────────────────────────────────────────────────
+import { PaymentType } from '../constants/payment-type.const';
 
 /**
  * Backend `PaymentFrequency` enum (Monthly = 1, Bimonthly, Quarterly = 3, SemiAnnual = 4).
@@ -58,44 +19,130 @@ export interface ContractItem {
   quantity: number;
 }
 
+/** Single item line in a direct (free-text) contract. */
+export interface DirectContractItem {
+  productName: string;
+  purchasePrice: number;
+  quantity: number;
+}
+
+// ─────────────────────────────────────────────────────────────────
+//  Shared terms — identical across create / direct / update.
+// ─────────────────────────────────────────────────────────────────
+
 /**
- * Payload for `POST /dashboard/contracts`.
+ * Commercial terms of a contract as held by the forms.
  *
- *   IMPORTANT — `representativeId` is OPTIONAL:
- *   - When the user attached a representative, send the id.
- *   - When the user didn't, OMIT the field entirely from the JSON
- *     body. Sending `0` or `null` makes the backend try to attach a
- *     non-existent rep and fail.
- *
- * Use `buildCreateContractPayload()` to assemble the body — it strips
- * `representativeId` when missing/zero so call sites can keep a single
- * form-state shape regardless of whether a rep is selected.
+ * A **cash** contract (`paymentType = Cash`) carries only `cashPrice` and the
+ * receiving `treasuryId`; the server derives everything else and records it
+ * completed. An **installment** contract carries the full schedule.
  */
-export interface CreateContractPayload {
-  clientId: number;
-  items: ContractItem[];
-  /** ISO datetime (date of sale) — e.g. `2026-05-11T08:19:34.462Z`. */
+export interface ContractTermsForm {
+  paymentType: PaymentType;
   dateOfSale: string;
   cashPrice: number;
+  treasuryId: number;
   downPayment: number;
   /** 0..100. */
   profitRate: number;
   installmentsCount: number;
   installmentAmount: number;
   paymentFrequency: ContractPaymentFrequency;
-  /** ISO datetime — first installment due date. */
   firstInstallmentDate: string;
-  treasuryId: number;
-  /** Omit when no representative is attached — do NOT send 0 or null. */
-  representativeId?: number;
-  notes?: string;
   isCustomInstallmentAmount?: boolean;
+  representativeId: number | null;
+  /**
+   * Admin override of the representative's commission, 0..100. `null` = use
+   * the representative's default rate. Ignored by the server for a rep caller.
+   */
+  representativeCommissionPercent?: number | null;
+  notes?: string;
 }
 
-/** Response shape from `POST /dashboard/contracts`. */
+/**
+ * Wire shape of the terms. Installment-only fields are omitted for a cash
+ * contract; `representativeId` / `representativeCommissionPercent` are
+ * omitted when unset (sending `0`/`null` makes the backend look up rep #0).
+ */
+export interface ContractTermsPayload {
+  paymentType: PaymentType;
+  dateOfSale: string;
+  cashPrice: number;
+  treasuryId: number;
+  downPayment?: number;
+  profitRate?: number;
+  installmentsCount?: number;
+  installmentAmount?: number;
+  paymentFrequency?: ContractPaymentFrequency;
+  firstInstallmentDate?: string;
+  isCustomInstallmentAmount?: boolean;
+  representativeId?: number;
+  representativeCommissionPercent?: number;
+  notes?: string;
+}
+
+export function buildContractTerms(form: ContractTermsForm): ContractTermsPayload {
+  const payload: ContractTermsPayload = {
+    paymentType: form.paymentType,
+    dateOfSale: form.dateOfSale,
+    cashPrice: form.cashPrice,
+    treasuryId: form.treasuryId,
+  };
+
+  if (form.paymentType === PaymentType.Installment) {
+    payload.downPayment = form.downPayment;
+    payload.profitRate = form.profitRate;
+    payload.installmentsCount = form.installmentsCount;
+    payload.installmentAmount = form.installmentAmount;
+    payload.paymentFrequency = form.paymentFrequency;
+    payload.firstInstallmentDate = form.firstInstallmentDate;
+    if (form.isCustomInstallmentAmount) payload.isCustomInstallmentAmount = true;
+  }
+
+  if (form.representativeId && form.representativeId > 0) {
+    payload.representativeId = form.representativeId;
+    const pct = form.representativeCommissionPercent;
+    if (pct !== null && pct !== undefined && Number.isFinite(pct)) {
+      payload.representativeCommissionPercent = pct;
+    }
+  }
+
+  const trimmedNotes = form.notes?.trim();
+  if (trimmedNotes) payload.notes = trimmedNotes;
+
+  return payload;
+}
+
+// ─────────────────────────────────────────────────────────────────
+//  POST /dashboard/contracts · PUT /dashboard/contracts/{id}
+// ─────────────────────────────────────────────────────────────────
+
+export interface ContractFormState extends ContractTermsForm {
+  clientId: number;
+  items: ContractItem[];
+}
+
+/** The edit page submits the same state (`purchasePrice` is never sent). */
+export type UpdateContractFormState = ContractFormState;
+
+export interface CreateContractPayload extends ContractTermsPayload {
+  clientId: number;
+  items: ContractItem[];
+}
+
+export type UpdateContractPayload = CreateContractPayload;
+
+export function buildCreateContractPayload(form: ContractFormState): CreateContractPayload {
+  return { clientId: form.clientId, items: form.items, ...buildContractTerms(form) };
+}
+
+export const buildUpdateContractPayload = buildCreateContractPayload;
+
+/** Response shape of `POST` / `PUT /dashboard/contracts`. */
 export interface CreatedContract {
   id: number;
   clientId: number;
+  paymentType: PaymentType | string;
   dateOfSale: string;
   cashPrice: number;
   downPayment: number;
@@ -108,99 +155,28 @@ export interface CreatedContract {
   /** May be `null` when no rep was attached. */
   representativeId: number | null;
   representativeCommission: number;
+  representativeCommissionPercent: number | null;
   notes: string | null;
 }
 
-/**
- * Form-state shape consumed by the contract creation UI.
- * `representativeId` stays typed as `number | null` so the select
- * control can bind directly; the payload builder strips it when nullish.
- */
-export interface ContractFormState {
-  clientId: number;
-  items: ContractItem[];
-  dateOfSale: string;
-  cashPrice: number;
-  downPayment: number;
-  profitRate: number;
-  installmentsCount: number;
-  installmentAmount: number;
-  paymentFrequency: ContractPaymentFrequency;
-  firstInstallmentDate: string;
-  treasuryId: number;
-  representativeId: number | null;
-  notes?: string;
-  isCustomInstallmentAmount?: boolean;
-}
-
 // ─────────────────────────────────────────────────────────────────
-//  Live API: POST /dashboard/contracts/direct
-//  Direct contract — free-text product name, no warehouse/inventory.
+//  POST /dashboard/contracts/direct — free-text items, no warehouse.
 // ─────────────────────────────────────────────────────────────────
 
-/** Single item line in a direct (free-text) contract. */
-export interface DirectContractItem {
-  productName: string;
-  purchasePrice: number;
-  quantity: number;
-}
-
-/**
- * Payload for `POST /dashboard/contracts/direct`.
- *
- * Uses `items[]` (like the regular contract) except each item carries
- * a free-text `productName` and `purchasePrice` instead of `productId`/`warehouseId`.
- */
-export interface CreateDirectContractPayload {
+export interface DirectContractFormState extends ContractTermsForm {
   clientId: number;
   items: DirectContractItem[];
-  /** ISO datetime. */
-  dateOfSale: string;
-  cashPrice: number;
-  downPayment: number;
-  /** 0..100. */
-  profitRate: number;
-  installmentsCount: number;
-  installmentAmount: number;
-  paymentFrequency: ContractPaymentFrequency;
-  /** ISO datetime. */
-  firstInstallmentDate: string;
-  treasuryId: number;
-  /** Omit when no representative — do NOT send 0 or null. */
-  representativeId?: number;
-  /** Omit when no supplier is attached — do NOT send 0 or null. */
-  supplierId?: number;
-  notes?: string;
-  isCustomInstallmentAmount?: boolean;
+  supplierId?: number | null;
 }
 
-/** Response shape from `POST /dashboard/contracts/direct`. */
-export interface CreatedDirectContract {
-  id: number;
+export interface CreateDirectContractPayload extends ContractTermsPayload {
   clientId: number;
-  dateOfSale: string;
-  cashPrice: number;
-  downPayment: number;
-  profitRate: number;
-  installmentsCount: number;
-  installmentAmount: number;
-  paymentFrequency: ContractPaymentFrequency;
-  firstInstallmentDate: string;
-  status: ContractStatus;
-  representativeId: number | null;
-  representativeCommission: number;
-  supplierId: number | null;
-  notes: string | null;
+  items: DirectContractItem[];
+  /** Omitted when no supplier is attached. */
+  supplierId?: number;
 }
 
-/**
- * Build a `POST /dashboard/contracts/direct` body from raw form values.
- * Wraps item fields into `items[]`, strips `representativeId`/`supplierId`
- * when null/zero.
- */
-export function buildDirectContractPayload(
-  form: CreateDirectContractPayload,
-): CreateDirectContractPayload {
+export function buildDirectContractPayload(form: DirectContractFormState): CreateDirectContractPayload {
   const payload: CreateDirectContractPayload = {
     clientId: form.clientId,
     items: form.items.map((item) => ({
@@ -208,143 +184,60 @@ export function buildDirectContractPayload(
       purchasePrice: item.purchasePrice,
       quantity: item.quantity,
     })),
-    dateOfSale: form.dateOfSale,
-    cashPrice: form.cashPrice,
-    downPayment: form.downPayment,
-    profitRate: form.profitRate,
-    installmentsCount: form.installmentsCount,
-    installmentAmount: form.installmentAmount,
-    paymentFrequency: form.paymentFrequency,
-    firstInstallmentDate: form.firstInstallmentDate,
-    treasuryId: form.treasuryId,
+    ...buildContractTerms(form),
   };
-
-  if (form.isCustomInstallmentAmount) {
-    payload.isCustomInstallmentAmount = true;
-  }
-
-  if (form.representativeId && form.representativeId > 0) {
-    payload.representativeId = form.representativeId;
-  }
-
-  if (form.supplierId && form.supplierId > 0) {
-    payload.supplierId = form.supplierId;
-  }
-
-  const trimmedNotes = form.notes?.trim();
-  if (trimmedNotes) payload.notes = trimmedNotes;
-
+  if (form.supplierId && form.supplierId > 0) payload.supplierId = form.supplierId;
   return payload;
 }
 
-// ─────────────────────────────────────────────────────────────────
-//  Live API: PUT /dashboard/contracts/{id}
-// ─────────────────────────────────────────────────────────────────
-
-/**
- * Payload for `PUT /dashboard/contracts/{id}`.
- *
- * Same structure as `CreateContractPayload` (items array) except
- * `purchasePrice` is NOT sent — it is immutable after creation.
- *
- * Same rule as create: OMIT `representativeId` when not selected.
- * Use `buildUpdateContractPayload()` to assemble the body safely.
- */
-export interface UpdateContractPayload {
-  clientId: number;
-  items: ContractItem[];
-  dateOfSale: string;
-  cashPrice: number;
-  downPayment: number;
-  profitRate: number;
-  installmentsCount: number;
-  installmentAmount: number;
-  paymentFrequency: ContractPaymentFrequency;
-  firstInstallmentDate: string;
-  treasuryId: number;
-  representativeId?: number;
-  notes?: string;
-  isCustomInstallmentAmount?: boolean;
+export interface CreatedDirectContract extends CreatedContract {
+  supplierId: number | null;
 }
 
-/** Form-state shape for the edit page. */
-export interface UpdateContractFormState {
+// ─────────────────────────────────────────────────────────────────
+//  GET /dashboard/contracts — the sales (contracts) register.
+// ─────────────────────────────────────────────────────────────────
+
+export interface ContractListItemLine {
+  productId: number | null;
+  productName: string | null;
+  quantity: number;
+}
+
+export interface ContractListItem {
+  id: number;
   clientId: number;
-  items: ContractItem[];
+  clientName: string;
+  clientPhone: string | null;
+  paymentType: PaymentType | string;
+  isDirectContract: boolean;
+  items: ContractListItemLine[] | null;
   dateOfSale: string;
-  cashPrice: number;
-  downPayment: number;
-  profitRate: number;
-  installmentsCount: number;
-  installmentAmount: number;
-  paymentFrequency: ContractPaymentFrequency;
-  firstInstallmentDate: string;
-  treasuryId: number;
+  /** `null` / `0` = الإدارة. */
   representativeId: number | null;
-  notes?: string;
-  isCustomInstallmentAmount?: boolean;
+  representativeName: string | null;
+  cashPrice: number;
+  downPayment: number;
+  installmentsCount: number;
+  installmentAmount: number;
+  status: ContractStatus | string;
+  notes: string | null;
+  createdAt: string;
+  totalContractAmount: number;
+  totalPaid: number;
+  remainingAmount: number;
 }
 
-/** Build a `PUT /dashboard/contracts/{id}` body. */
-export function buildUpdateContractPayload(
-  form: UpdateContractFormState,
-): UpdateContractPayload {
-  const payload: UpdateContractPayload = {
-    clientId: form.clientId,
-    items: form.items,
-    dateOfSale: form.dateOfSale,
-    cashPrice: form.cashPrice,
-    downPayment: form.downPayment,
-    profitRate: form.profitRate,
-    installmentsCount: form.installmentsCount,
-    installmentAmount: form.installmentAmount,
-    paymentFrequency: form.paymentFrequency,
-    firstInstallmentDate: form.firstInstallmentDate,
-    treasuryId: form.treasuryId,
-  };
-
-  if (form.isCustomInstallmentAmount) {
-    payload.isCustomInstallmentAmount = true;
-  }
-
-  if (form.representativeId && form.representativeId > 0) {
-    payload.representativeId = form.representativeId;
-  }
-
-  const trimmedNotes = form.notes?.trim();
-  if (trimmedNotes) payload.notes = trimmedNotes;
-
-  return payload;
-}
-
-/** Build a `POST /dashboard/contracts` body from form state. */
-export function buildCreateContractPayload(
-  form: ContractFormState,
-): CreateContractPayload {
-  const payload: CreateContractPayload = {
-    clientId: form.clientId,
-    items: form.items,
-    dateOfSale: form.dateOfSale,
-    cashPrice: form.cashPrice,
-    downPayment: form.downPayment,
-    profitRate: form.profitRate,
-    installmentsCount: form.installmentsCount,
-    installmentAmount: form.installmentAmount,
-    paymentFrequency: form.paymentFrequency,
-    firstInstallmentDate: form.firstInstallmentDate,
-    treasuryId: form.treasuryId,
-  };
-
-  if (form.isCustomInstallmentAmount) {
-    payload.isCustomInstallmentAmount = true;
-  }
-
-  if (form.representativeId && form.representativeId > 0) {
-    payload.representativeId = form.representativeId;
-  }
-
-  const trimmedNotes = form.notes?.trim();
-  if (trimmedNotes) payload.notes = trimmedNotes;
-
-  return payload;
+export interface ContractsQuery {
+  pageIndex?: number;
+  pageSize?: number;
+  paymentType?: PaymentType | null;
+  isDirect?: boolean | null;
+  status?: ContractStatus | '' | null;
+  clientId?: number | null;
+  /** `0` = الإدارة (no representative). */
+  representativeId?: number | null;
+  fromDate?: string;
+  toDate?: string;
+  search?: string;
 }

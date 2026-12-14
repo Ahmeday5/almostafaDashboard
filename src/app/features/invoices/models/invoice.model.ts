@@ -135,6 +135,9 @@ export interface CreatePurchaseInvoiceItem {
   /** `0` with a `productName` = free-text item (matched or added to the catalog). */
   productId: number;
   productName?: string;
+  /** Required with `productId: 0` — the warehouse the typed item is stocked into. */
+  warehouseId?: number;
+  /** Up to 3 decimals. */
   quantity: number;
   unitPrice: number;
   /** Flat currency amount for the whole line — must be between 0 and quantity*unitPrice. */

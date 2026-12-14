@@ -68,6 +68,20 @@
                     <span>كشف الحساب</span>
                   </button>
                 }
+                @if (canImpersonate(u)) {
+                  <button
+                    type="button"
+                    class="btn btn-sm btn-gr d-inline-flex align-items-center gap-1"
+                    [disabled]="impersonatingId() !== null"
+                    (click)="confirmImpersonate(u)"
+                    title="الدخول بحساب المندوب"
+                  >
+                    @if (impersonatingId() === u.id) {
+                      <span class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span>
+                    }
+                    <span>دخول</span>
+                  </button>
+                }
                 @if (canManage(u)) {
                   <button class="btn btn-sm btn-bl" (click)="openEdit(u)" title="تعديل">تعديل</button>
                 }

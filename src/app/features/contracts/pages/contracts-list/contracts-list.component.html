@@ -1,0 +1,154 @@
+<div class="pgh">
+  <div>
+    <div class="pgt">المبيعات والعقود</div>
+    <div class="pgs">كل عقود البيع — كاش وآجل، من المخزن ومباشرة</div>
+  </div>
+  <div class="d-flex gap-2 flex-wrap">
+    <a *appHasPermission="PERMS.clientsFullAccess" class="btn btn-sm btn-bl" routerLink="/contracts/new">+ عقد بيع جديد من المخزن</a>
+    <button *appHasPermission="PERMS.clientsFullAccess" type="button" class="btn btn-sm btn-gr" (click)="openDirect()">+ عقد بيع مباشر</button>
+    <button *appHasPermission="PERMS.clientsFullAccess" type="button" class="btn btn-sm" (click)="clientFormOpen.set(true)">+ إضافة عميل</button>
+  </div>
+</div>
+
+<div class="ctl-toolbar">
+  <div class="fl ctl-search">
+    <label>بحث</label>
+    <input type="text" class="form-control form-control-sm" placeholder="اسم العميل أو الهاتف..." [value]="search()"
+      (input)="onSearch($any($event.target).value)" />
+  </div>
+  <div class="fl">
+    <label>النوع</label>
+    <select class="form-select form-select-sm" (change)="setPaymentType($any($event.target).value)">
+      <option value="" [selected]="paymentType() === null">الكل</option>
+      @for (o of paymentTypeOptions; track o.value) {
+        <option [value]="o.value" [selected]="paymentType() === o.value">{{ o.label }}</option>
+      }
+    </select>
+  </div>
+  <div class="fl">
+    <label>المصدر</label>
+    <select class="form-select form-select-sm" (change)="setSource($any($event.target).value)">
+      <option value="" [selected]="source() === ''">الكل</option>
+      <option value="stock" [selected]="source() === 'stock'">من المخزن</option>
+      <option value="direct" [selected]="source() === 'direct'">مباشر</option>
+    </select>
+  </div>
+  <div class="fl">
+    <label>الحالة</label>
+    <select class="form-select form-select-sm" (change)="setStatus($any($event.target).value)">
+      <option value="" [selected]="status() === ''">الكل</option>
+      @for (o of statusOptions; track o.value) {
+        <option [value]="o.value" [selected]="status() === o.value">{{ o.label }}</option>
+      }
+    </select>
+  </div>
+  @if (canFilterByRep()) {
+    <div class="fl">
+      <label>المندوب</label>
+      <select class="form-select form-select-sm" (change)="setRepresentative($any($event.target).value)">
+        <option value="" [selected]="representativeId() === null">الكل</option>
+        <option [value]="MANAGEMENT_ID" [selected]="representativeId() === MANAGEMENT_ID">الإدارة</option>
+        @for (r of representatives(); track r.id) {
+          <option [value]="r.id" [selected]="representativeId() === r.id">{{ r.name }}</option>
+        }
+      </select>
+    </div>
+  }
+  <div class="fl">
+    <label>من تاريخ</label>
+    <input type="date" class="form-control form-control-sm" dir="ltr" [value]="fromDate()" (change)="setFromDate($any($event.target).value)" />
+  </div>
+  <div class="fl">
+    <label>إلى تاريخ</label>
+    <input type="date" class="form-control form-control-sm" dir="ltr" [value]="toDate()" (change)="setToDate($any($event.target).value)" />
+  </div>
+  @if (hasFilters()) {
+    <button type="button" class="btn btn-sm" (click)="clearFilters()">مسح الفلاتر</button>
+  }
+  <button type="button" class="btn btn-sm d-inline-flex align-items-center gap-1" [disabled]="loading()" (click)="refresh()">
+    @if (loading()) { <span class="spinner-border spinner-border-sm" aria-hidden="true"></span> }
+    <span>تحديث</span>
+  </button>
+</div>
+
+<div class="card">
+  <div class="tw mb-0">
+    <table>
+      <thead>
+        <tr>
+          <th>رقم العقد</th>
+          <th>العميل</th>
+          <th>النوع</th>
+          <th>المصدر</th>
+          <th>الأصناف</th>
+          <th>تاريخ البيع</th>
+          <th>المندوب</th>
+          <th class="text-end">إجمالي العقد</th>
+          <th class="text-end">المدفوع</th>
+          <th class="text-end">المتبقي</th>
+          <th>الحالة</th>
+          <th>إجراء</th>
+        </tr>
+      </thead>
+      <tbody>
+        @for (c of rows(); track c.id) {
+          <tr>
+            <td class="fw-600">#{{ c.id }}</td>
+            <td>
+              <div class="fw-600">{{ c.clientName }}</div>
+              @if (c.clientPhone) { <div class="fs-10" dir="ltr" style="color:var(--txt3)">{{ c.clientPhone }}</div> }
+            </td>
+            <td><app-badge [text]="typeLabel(c.paymentType)" [type]="typeBadge(c.paymentType)" /></td>
+            <td>{{ c.isDirectContract ? 'مباشر' : 'من المخزن' }}</td>
+            <td class="ctl-items" [title]="itemsSummary(c)">{{ itemsSummary(c) }}</td>
+            <td>{{ c.dateOfSale | dateAr: 'short' }}</td>
+            <td>{{ ownerName(c) }}</td>
+            <td class="text-end fw-600">{{ c.totalContractAmount | currencyAr: true }}</td>
+            <td class="text-end">{{ c.totalPaid | currencyAr: true }}</td>
+            <td class="text-end" [class.ctl-remaining]="c.remainingAmount > 0">{{ c.remainingAmount | currencyAr: true }}</td>
+            <td><app-badge [text]="statusLabel(c.status)" [type]="statusBadge(c.status)" /></td>
+            <td>
+              <a class="btn btn-sm" routerLink="/customers/statement" [queryParams]="{ clientId: c.clientId }">كشف الحساب</a>
+            </td>
+          </tr>
+        } @empty {
+          <tr>
+            <td colspan="12" class="ctl-empty">
+              @if (loading()) {
+                <span class="spinner-border spinner-border-sm" aria-hidden="true"></span> جاري التحميل...
+              } @else if (hasFilters()) {
+                لا توجد عقود مطابقة للفلاتر.
+              } @else {
+                لا توجد عقود بعد.
+              }
+            </td>
+          </tr>
+        }
+      </tbody>
+    </table>
+  </div>
+
+  @if (count() > 0) {
+    <app-pagination
+      [pageIndex]="pageIndex()"
+      [pageSize]="pageSize()"
+      [count]="count()"
+      [totalPages]="totalPages()"
+      [disabled]="loading()"
+      (pageChange)="onPageChange($event)"
+      (pageSizeChange)="onPageSizeChange($event)"
+    />
+  }
+</div>
+
+<app-client-form-modal
+  [open]="clientFormOpen()"
+  (closed)="clientFormOpen.set(false)"
+  (saved)="clientFormOpen.set(false)"
+/>
+
+<app-direct-contract-modal
+  [open]="directOpen()"
+  (closed)="directOpen.set(false)"
+  (created)="onDirectCreated()"
+/>

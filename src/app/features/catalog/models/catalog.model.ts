@@ -96,6 +96,8 @@ export interface ConvertToContractPayload {
   warehouseId: number;
   treasuryId: number;
   representativeId?: number;
+  /** Admin override of the representative's commission (0..100); omitted = default rate. */
+  representativeCommissionPercent?: number;
   dateOfSale: string;
   firstInstallmentDate: string;
   notes: string;

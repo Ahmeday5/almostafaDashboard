@@ -21,6 +21,8 @@ export interface ClientContractRowItem {
 export interface ClientContractRow {
   id: number;
   isDirectContract: boolean;
+  /** `PaymentType` — number or enum name (see `toPaymentType`). */
+  paymentType: number | string;
   /** Every product/service line on this contract — one or more. */
   items: ClientContractRowItem[];
   quantity: number;
@@ -42,6 +44,8 @@ export interface ClientContractRow {
   treasuryId: number | null;
   representativeId: number | null;
   representativeName: string | null;
+  representativeCommission?: number | null;
+  representativeCommissionPercent?: number | null;
 }
 
 /**
@@ -132,6 +136,8 @@ export interface ContractPaymentRow {
 export interface ContractDetailsContract {
   id: number;
   isDirectContract: boolean;
+  /** `PaymentType` — number or enum name (see `toPaymentType`). */
+  paymentType: number | string;
   dateOfSale: string;
   cashPrice: number;
   downPayment: number;
@@ -144,6 +150,8 @@ export interface ContractDetailsContract {
   notes: string | null;
   createdAt: string;
   representativeCommission: number;
+  /** Effective commission rate applied to this contract (0..100). */
+  representativeCommissionPercent: number | null;
   profitShareRate: number;
   treasuryId: number | null;
   /** Only present on direct contracts; `null` when no supplier is attached. */

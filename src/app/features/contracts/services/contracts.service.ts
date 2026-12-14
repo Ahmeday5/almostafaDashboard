@@ -1,6 +1,5 @@
 import { Injectable, inject } from '@angular/core';
-import { Observable, of } from 'rxjs';
-import { delay } from 'rxjs/operators';
+import { Observable } from 'rxjs';
 import { ApiService } from '../../../core/services/api.service';
 import { API_ENDPOINTS } from '../../../core/constants/api-endpoints.const';
 import {
@@ -9,27 +8,54 @@ import {
   withCacheInvalidate,
   withInlineHandling,
 } from '../../../core/http/http-context.tokens';
+import { PagedResponse } from '../../../core/models/api-response.model';
 import { ContractDetails } from '../../customers/models/client-statement.model';
 import {
-  Contract,
   ContractFormState,
+  ContractListItem,
+  ContractsQuery,
   CreatedContract,
-  buildCreateContractPayload,
-  CreateDirectContractPayload,
   CreatedDirectContract,
-  buildDirectContractPayload,
+  DirectContractFormState,
   UpdateContractFormState,
+  buildCreateContractPayload,
+  buildDirectContractPayload,
   buildUpdateContractPayload,
 } from '../models/contract.model';
 
 const CONTRACTS_CACHE_KEY = 'contracts';
 const CONTRACT_DETAILS_TTL_MS = 60 * 1000;
+const CONTRACTS_LIST_TTL_MS = 30 * 1000;
 
 @Injectable({ providedIn: 'root' })
 export class ContractsService {
   private readonly api = inject(ApiService);
 
   // ─────────── live API ───────────
+
+  /**
+   * Sales register — every contract (cash and installment, stock and direct).
+   * GET /dashboard/contracts
+   */
+  list(query: ContractsQuery = {}, force = false): Observable<PagedResponse<ContractListItem>> {
+    const cache = withCache({ ttlMs: CONTRACTS_LIST_TTL_MS });
+    return this.api.get<PagedResponse<ContractListItem>>(API_ENDPOINTS.contracts.base, {
+      params: {
+        pageIndex: query.pageIndex ?? 1,
+        pageSize: query.pageSize ?? 10,
+        paymentType: query.paymentType ?? undefined,
+        isDirect: query.isDirect ?? undefined,
+        status: query.status || undefined,
+        clientId: query.clientId ?? undefined,
+        // `0` is meaningful (الإدارة) — only null/undefined are dropped.
+        representativeId: query.representativeId ?? undefined,
+        fromDate: query.fromDate || undefined,
+        toDate: query.toDate || undefined,
+        search: query.search?.trim() || undefined,
+      },
+      context: force ? withCacheBypass(cache) : cache,
+    });
+  }
 
   /**
    * Regular installment-contract creation.
@@ -60,7 +86,7 @@ export class ContractsService {
    * POST /dashboard/contracts/direct
    */
   createDirect(
-    payload: CreateDirectContractPayload,
+    payload: DirectContractFormState,
   ): Observable<CreatedDirectContract> {
     return this.api.post<CreatedDirectContract>(
       API_ENDPOINTS.contracts.direct,
@@ -111,7 +137,7 @@ export class ContractsService {
    */
   updateDirect(
     id: number,
-    payload: CreateDirectContractPayload,
+    payload: DirectContractFormState,
   ): Observable<void> {
     return this.api.put<void>(
       API_ENDPOINTS.contracts.updateDirect(id),

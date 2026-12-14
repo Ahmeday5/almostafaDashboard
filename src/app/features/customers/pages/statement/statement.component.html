@@ -75,6 +75,7 @@
         <tr>
           <th>#</th>
           <th>نوع العقد</th>
+          <th>النوع</th>
           <th>المندوب / الإدارة</th>
           <th>المنتج</th>
           <th>الكمية</th>
@@ -97,11 +98,11 @@
       <tbody>
         @if (contractsLoading()) {
         <tr>
-          <td colspan="19" class="st-loading">جارٍ التحميل...</td>
+          <td colspan="20" class="st-loading">جارٍ التحميل...</td>
         </tr>
         } @else if (contracts().length === 0) {
         <tr>
-          <td colspan="19" class="st-empty">لا توجد عقود لهذا العميل بعد</td>
+          <td colspan="20" class="st-empty">لا توجد عقود لهذا العميل بعد</td>
         </tr>
         } @else {
         @for (row of contracts(); track row.id) {
@@ -111,6 +112,7 @@
             <app-badge [text]="row.isDirectContract ? 'مباشر' : 'عادي'" [type]="row.isDirectContract ? 'warn' : 'info'">
             </app-badge>
           </td>
+          <td><app-badge [text]="paymentTypeLabel(row.paymentType)" [type]="paymentTypeBadge(row.paymentType)" /></td>
           <td>{{ row.representativeName || 'الإدارة' }}</td>
           <td class="st-prod">{{ rowProductLabel(row) }}</td>
           <td>{{ rowQuantityTotal(row) }}</td>
@@ -136,7 +138,9 @@
           <td>
             <div class="row-actions">
               <button class="btn btn-sm btn-bl" (click)="openDetails(row)">التفاصيل</button>
-              <button class="btn btn-sm" (click)="editContract(row)">تعديل</button>
+              @if (!isCashContract(row.paymentType)) {
+                <button class="btn btn-sm" (click)="editContract(row)">تعديل</button>
+              }
               <button
                 class="btn btn-sm btn-re"
                 [disabled]="isContractActionPending(row.id, 'cancel')"
@@ -231,7 +235,8 @@
     </div>
     <div class="st-d-block">
       <div class="st-d-block-l">حالة العقد</div>
-      <div class="st-d-block-v">
+      <div class="st-d-block-v d-flex gap-1 flex-wrap">
+        <app-badge [text]="paymentTypeLabel(d.contract.paymentType)" [type]="paymentTypeBadge(d.contract.paymentType)" />
         <app-badge [text]="contractStatusLabel(d.contract.status)" [type]="contractStatusBadge(d.contract.status)" />
       </div>
       <div class="st-d-block-s">#{{ d.contract.id }}</div>
@@ -241,7 +246,7 @@
       <div class="st-d-block-l">المندوب</div>
       <div class="st-d-block-v">{{ rep.fullName }}</div>
       <div class="st-d-block-s">
-        📱 {{ rep.phoneNumber }} — عمولة: {{ d.contract.representativeCommission | currencyAr: true }}
+        📱 {{ rep.phoneNumber }} — عمولة: {{ d.contract.representativeCommission | currencyAr: true }}@if (d.contract.representativeCommissionPercent !== null && d.contract.representativeCommissionPercent !== undefined) { ({{ d.contract.representativeCommissionPercent }}%) }
       </div>
     </div>
     }

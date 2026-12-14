@@ -7,6 +7,7 @@ import { TopbarComponent } from './topbar/topbar.component';
 import { SidebarComponent } from './sidebar/sidebar.component';
 import { ConfirmDialogComponent } from '../../shared/components/confirm-dialog/confirm-dialog.component';
 import { LayoutService } from '../../core/services/layout.service';
+import { ImpersonationBannerComponent } from './impersonation-banner/impersonation-banner.component';
 
 const HOME_URL = '/dashboard';
 
@@ -19,7 +20,7 @@ function pathOf(url: string): string {
   selector: 'app-admin-layout',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterOutlet, TopbarComponent, SidebarComponent, ConfirmDialogComponent],
+  imports: [RouterOutlet, TopbarComponent, SidebarComponent, ConfirmDialogComponent, ImpersonationBannerComponent],
   templateUrl: './admin-layout.component.html',
   styleUrl: './admin-layout.component.scss',
 })

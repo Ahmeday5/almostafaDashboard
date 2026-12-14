@@ -7,7 +7,7 @@ import {
   signal,
 } from '@angular/core';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
-import { CurrencyArPipe } from '../../../../shared/pipes/currency-ar.pipe';
+import { PreciseCurrencyArPipe, QuantityArPipe } from '../../../../shared/pipes/decimal-ar.pipe';
 import { ApiError } from '../../../../core/models/api-response.model';
 import { ToastService } from '../../../../core/services/toast.service';
 import { DialogService } from '../../../../core/services/dialog.service';
@@ -38,7 +38,8 @@ import { PayInvoiceModalComponent } from '../../components/pay-invoice-modal/pay
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
     RouterLink,
-    CurrencyArPipe,
+    PreciseCurrencyArPipe,
+    QuantityArPipe,
     ConfirmInvoiceModalComponent,
     PayInvoiceModalComponent,
   ],

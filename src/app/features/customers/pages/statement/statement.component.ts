@@ -81,6 +81,11 @@ interface PaymentForm {
 /** Header-card fields — satisfied by both the picker's list row and the client profile. */
 type StatementClient = Pick<DashboardClient, 'id' | 'fullName' | 'phoneNumber' | 'address'>;
 
+import {
+  isCashContract,
+  paymentTypeBadge,
+  paymentTypeLabel,
+} from '../../../contracts/constants/payment-type.const';
 @Component({
   selector: 'app-statement',
   standalone: true,
@@ -571,7 +576,7 @@ export class StatementComponent {
       this.directContractEditId.set(row.id);
       this.directContractEditOpen.set(true);
     } else {
-      this.router.navigate(['/customers/contract'], {
+      this.router.navigate(['/contracts/new'], {
         queryParams: { editId: row.id },
       });
     }
@@ -916,6 +921,9 @@ export class StatementComponent {
 
   protected readonly contractStatusLabel = contractStatusLabel;
   protected readonly contractStatusBadge = contractStatusBadge;
+  protected readonly paymentTypeLabel = paymentTypeLabel;
+  protected readonly paymentTypeBadge = paymentTypeBadge;
+  protected readonly isCashContract = isCashContract;
 
   protected formatDate(value: string | null | undefined): string {
     if (!value) return '—';

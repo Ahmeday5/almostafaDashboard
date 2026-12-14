@@ -4,15 +4,12 @@ export const contractsRoutes: Routes = [
   {
     path: '',
     loadComponent: () =>
-      import('./pages/contracts-home/contracts-home.component').then(
-        (m) => m.ContractsHomeComponent
-      ),
+      import('./pages/contracts-list/contracts-list.component').then((m) => m.ContractsListComponent),
   },
   {
+    // Stock contract — create, and edit via `?editId=`.
     path: 'new',
     loadComponent: () =>
-      import('./pages/create-contract/create-contract.component').then(
-        (m) => m.CreateContractComponent
-      ),
+      import('../customers/pages/contract-new/contract-new.component').then((m) => m.ContractNewComponent),
   },
 ];

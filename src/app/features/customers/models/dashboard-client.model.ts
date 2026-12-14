@@ -71,6 +71,11 @@ export interface DashboardClientsQuery {
   onlyOverdue?: boolean;
   /** `false` → only clients awaiting activation. */
   isActive?: boolean;
+  /**
+   * The API hides clients whose contracts are all cash unless this is `true`.
+   * The installment-clients screen keeps the default; pickers opt in.
+   */
+  includeCashOnly?: boolean;
 }
 
 /**

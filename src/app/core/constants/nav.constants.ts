@@ -27,6 +27,13 @@ export const NAV_SECTIONS: NavSection[] = [
     label: 'المبيعات',
     items: [
       {
+        id: 'contracts',
+        label: 'المبيعات والعقود',
+        route: '/contracts',
+        icon: 'file-invoice',
+        requiredAnyPermission: [PERMISSIONS.clientsView],
+      },
+      {
         id: 'customers',
         label: 'عملاء الأقساط',
         route: '/customers',

@@ -1,0 +1,29 @@
+.ctl-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px;
+  margin-bottom: 12px;
+
+  .fl {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    min-width: 120px;
+
+    label { font-size: 11px; color: var(--txt3); }
+  }
+
+  .ctl-search { flex: 1 1 200px; }
+}
+
+.ctl-items {
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+}
+
+.ctl-remaining { color: var(--re); font-weight: 600; }
+.ctl-empty { text-align: center; padding: 28px 8px; color: var(--txt3); font-size: 12px; }

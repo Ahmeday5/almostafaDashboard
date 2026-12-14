@@ -28,7 +28,6 @@ import { HttpCacheService } from '../../../../core/services/http-cache.service';
 import { onInvalidate } from '../../../../core/utils/auto-refresh.util';
 import { HasPermissionDirective } from '../../../../shared/directives/has-permission.directive';
 import { ClientFormModalComponent } from '../../components/client-form-modal/client-form-modal.component';
-import { DirectContractModalComponent } from '../../components/direct-contract-modal/direct-contract-modal.component';
 import { ClientProfileModalComponent } from '../../components/client-profile-modal/client-profile-modal.component';
 import { ClientPasswordModalComponent } from '../../components/client-password-modal/client-password-modal.component';
 import { PERMISSIONS } from '../../../../core/constants/permissions.const';
@@ -49,7 +48,6 @@ const SEARCH_DEBOUNCE_MS = 300;
     CurrencyArPipe,
     HasPermissionDirective,
     ClientFormModalComponent,
-    DirectContractModalComponent,
     ClientProfileModalComponent,
     ClientPasswordModalComponent,
   ],
@@ -91,7 +89,6 @@ export class CustomersListComponent {
   protected readonly editTarget = signal<DashboardClient | null>(null);
 
   // ── direct contract modal ──
-  protected readonly showDirectContract = signal(false);
 
   // ── client profile modal ──
   protected readonly showProfile = signal(false);
@@ -369,13 +366,7 @@ export class CustomersListComponent {
     else this.refresh();
   }
 
-  protected openDirectContract(): void {
-    this.showDirectContract.set(true);
-  }
 
-  protected closeDirectContract(): void {
-    this.showDirectContract.set(false);
-  }
 
   protected openProfile(id: number): void {
     this.profileClientId.set(id);
@@ -397,12 +388,6 @@ export class CustomersListComponent {
     this.passwordTarget.set(null);
   }
 
-  protected onDirectContractCreated(): void {
-    this.showDirectContract.set(false);
-    // Jump to page 1 so the new contract's client is visible
-    if (this.pageIndex() !== 1) this.pageIndex.set(1);
-    else this.refresh();
-  }
 
   // ─────────── delete ───────────
 

@@ -17,6 +17,8 @@ export const API_ENDPOINTS = {
     base: 'dashboard/app-users',
     byId: (id: string) => `dashboard/app-users/${encodeURIComponent(id)}`,
     roles: 'dashboard/app-users/roles',
+    /** POST (no body) — short-lived session as that user; no refresh token. */
+    impersonate: (id: string) => `dashboard/app-users/${encodeURIComponent(id)}/impersonate`,
   },
   treasuries: {
     base: 'dashboard/treasuries',
@@ -155,6 +157,8 @@ export const API_ENDPOINTS = {
     balanceCheck: 'dashboard/balance-check',
     vouchers: 'dashboard/vouchers',
     voucherById: (id: number) => `dashboard/vouchers/${id}`,
+    /** GET: unified counterparty search for the voucher form (`search`, optional `type`). */
+    voucherParties: 'dashboard/vouchers/parties',
   },
   expenses: {
     /** GET (paged, wrapped in `{summary, items}`) / POST. */

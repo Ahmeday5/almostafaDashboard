@@ -112,6 +112,19 @@
           <app-form-error [control]="form.controls.representativeId" label="المندوب" />
         </div>
 
+        @if (showCommission()) {
+          <div class="col-12 col-md-6">
+            <label class="form-label">نسبة المندوب % <span class="text-muted small">(فارغ = النسبة الافتراضية)</span></label>
+            <div class="input-group">
+              <input type="number" class="form-control" formControlName="representativeCommissionPercent"
+                min="0" max="100" step="0.01" inputmode="decimal" dir="ltr"
+                [class.is-invalid]="isInvalid('representativeCommissionPercent')" />
+              <span class="input-group-text">%</span>
+            </div>
+            <app-form-error [control]="form.controls.representativeCommissionPercent" label="نسبة المندوب" />
+          </div>
+        }
+
         <div class="col-12 col-md-6">
           <label class="form-label">تاريخ البيع</label>
           <input

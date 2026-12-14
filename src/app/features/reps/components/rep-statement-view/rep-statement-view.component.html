@@ -92,7 +92,7 @@
       <table class="table rs-table">
         <thead>
           <tr>
-            <th class="rs-sticky">العميل</th>
+            <th class="rs-first">العميل</th>
             <th>المنتج</th>
             <th>الكمية</th>
             <th>سعر الوحدة</th>
@@ -107,7 +107,8 @@
             <th>الربح المحصل</th>
             <th>الربح الباقي</th>
             @if (!isManagement()) {
-              <th>نسبة المندوب</th>
+              <th>نسبة المندوب %</th>
+              <th>عمولة المندوب</th>
               <th>العمولة المستحقة</th>
             }
             <th>الحالة</th>
@@ -118,7 +119,7 @@
           @for (c of contracts(); track c.contractId) {
             @let overdue = c.overdueInstallmentsCount > 0;
             <tr [class.rs-row--cancelled]="isCancelled(c)">
-              <td class="rs-sticky rs-client">
+              <td class="rs-first rs-client">
                 @if (canOpenClient() && c.clientId) {
                   <a
                     class="rs-client-link"
@@ -133,6 +134,14 @@
                   <span class="rs-contract-no">#{{ c.contractId }}</span>
                   @if (c.isDirectContract) {
                     <span class="rs-tag" title="عقد مباشر من غير مخزن">مباشر</span>
+                  }
+                  @if (isMultiProduct(c)) {
+                    <button
+                      type="button"
+                      class="rs-expand"
+                      [attr.aria-expanded]="isExpanded(c)"
+                      (click)="toggle(c)"
+                    >{{ isExpanded(c) ? 'إخفاء الأقساط' : 'جدول الأقساط' }}</button>
                   }
                 </span>
               </td>
@@ -150,12 +159,20 @@
               <td class="rs-num" [class.rs-neg]="c.collectedProfit < 0">{{ c.collectedProfit | currencyAr: true }}</td>
               <td class="rs-num" [class.rs-neg]="c.remainingProfit < 0">{{ c.remainingProfit | currencyAr: true }}</td>
               @if (!isManagement()) {
-                <td class="rs-num">{{ c.representativeCommission | currencyAr: true }}</td>
-                <td class="rs-num rs-strong">{{ c.commission | currencyAr: true }}</td>
+                <td class="rs-num">{{ c.representativeCommissionPercent !== null && c.representativeCommissionPercent !== undefined ? c.representativeCommissionPercent + '%' : '—' }}</td>
+                <td class="rs-num" [class.rs-neg]="c.representativeCommission < 0">{{ c.representativeCommission | currencyAr: true }}</td>
+                <td class="rs-num rs-strong" [class.rs-neg]="c.commission < 0">{{ c.commission | currencyAr: true }}</td>
               }
               <td class="rs-status"><app-badge [text]="contractStatusLabel(c.status)" [type]="contractBadge(c.status)" /></td>
               <td class="trf-date">{{ c.dateOfSale | dateAr: 'short' }}</td>
             </tr>
+            @if (isExpanded(c)) {
+              <tr class="rs-schedule-row">
+                <td [attr.colspan]="columnCount()">
+                  <app-rep-contract-installments [contractId]="c.contractId" />
+                </td>
+              </tr>
+            }
           } @empty {
             <tr>
               <td [attr.colspan]="columnCount()" class="text-center py-4" style="color:var(--txt3);font-size:12px">
@@ -169,7 +186,7 @@
         @if (totals(); as t) {
           <tfoot>
             <tr class="rs-totals">
-              <td class="rs-sticky">
+              <td class="rs-first">
                 الإجمالي
                 <span class="rs-client-sub">{{ t.contractsCount }} عقد</span>
               </td>
@@ -187,8 +204,9 @@
               <td class="rs-num" [class.rs-neg]="t.collectedProfit < 0">{{ t.collectedProfit | currencyAr: true }}</td>
               <td class="rs-num" [class.rs-neg]="t.remainingProfit < 0">{{ t.remainingProfit | currencyAr: true }}</td>
               @if (!isManagement()) {
-                <td class="rs-num">{{ t.representativeCommission | currencyAr: true }}</td>
-                <td class="rs-num">{{ t.commission | currencyAr: true }}</td>
+                <td></td>
+                <td class="rs-num" [class.rs-neg]="t.representativeCommission < 0">{{ t.representativeCommission | currencyAr: true }}</td>
+                <td class="rs-num" [class.rs-neg]="t.commission < 0">{{ t.commission | currencyAr: true }}</td>
               }
               <td></td>
               <td></td>
