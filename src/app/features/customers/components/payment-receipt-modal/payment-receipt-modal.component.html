@@ -31,6 +31,14 @@
 
   <ng-container modal-footer>
     <button type="button" class="btn" (click)="closed.emit()">إغلاق</button>
+    @if (context()?.clientPhone) {
+      <app-whatsapp-text-button
+        [phone]="context()!.clientPhone"
+        [message]="receiptWhatsappMessage()"
+        [label]="'إرسال إيصال'"
+        [small]="false"
+      />
+    }
     <button type="button" class="btn btn-bl" [disabled]="!result()" (click)="print()">🖨 طباعة السند</button>
   </ng-container>
 </app-modal>

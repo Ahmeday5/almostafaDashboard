@@ -39,7 +39,7 @@
               <label class="form-label d-block">نوع العقد <span class="text-danger">*</span></label>
               <app-contract-type-selector formControlName="paymentType" [locked]="isEditMode()" />
               @if (isCash()) {
-                <div class="small text-muted mt-1">العقد الكاش يُسجَّل مكتملاً فور الحفظ ولا يمكن تعديله لاحقاً.</div>
+                <div class="small text-muted mt-1">العقد الكاش يمكن دفعه بالكامل أو على جزئين (مدفوع الآن + باقي يُحصَّل لاحقاً).</div>
               }
             </div>
 
@@ -221,6 +221,37 @@
               <app-form-error [control]="form.controls.treasuryId" label="الخزينة" />
             </div>
 
+            @if (isCash()) {
+              <div class="col-6 col-md-4">
+                <label class="form-label">المدفوع</label>
+                <input
+                  type="number"
+                  class="form-control"
+                  formControlName="downPayment"
+                  min="0"
+                  step="0.01"
+                  dir="ltr"
+                  placeholder="0.00"
+                  [class.is-invalid]="downPaymentExceedsCash()"
+                />
+                @if (downPaymentExceedsCash()) {
+                  <div class="text-danger small mt-1">المبلغ المدفوع لا يمكن أن يتجاوز سعر البيع في العقد الكاش.</div>
+                }
+              </div>
+
+              <div class="col-6 col-md-4">
+                <label class="form-label">الباقي</label>
+                <input type="text" class="form-control dcm-readonly-field" [value]="(cashRemaining() | currencyAr: true)" dir="ltr" readonly tabindex="-1" />
+              </div>
+
+              @if (cashRemaining() > 0) {
+                <div class="col-12 col-md-4">
+                  <label class="form-label">تاريخ تحصيل الباقي</label>
+                  <input type="date" class="form-control" formControlName="firstInstallmentDate" dir="ltr" />
+                </div>
+              }
+            }
+
             @if (!isCash()) {
               <div class="col-6 col-md-3">
                 <label class="form-label">المقدم</label>
@@ -366,6 +397,13 @@
                   <span>هامش الربح على التكلفة</span>
                   <span [class.text-danger]="s.grossProfit < 0">{{ s.grossProfit | currencyAr: true }}</span>
                 </div>
+              }
+              @if (isCash()) {
+                <div class="dcm-summary-row"><span>المدفوع</span><span class="fw-600">{{ s.downPayment | currencyAr: true }}</span></div>
+                @if (s.afterDown > 0) {
+                  <div class="dcm-summary-row"><span>الباقي</span><span class="fw-600">{{ s.afterDown | currencyAr: true }}</span></div>
+                  <div class="dcm-summary-row"><span>تاريخ تحصيل الباقي</span><span dir="ltr">{{ r.firstInstallmentDate }}</span></div>
+                }
               }
               @if (!isCash()) {
                 <div class="dcm-summary-row"><span>المقدم</span><span>{{ s.downPayment | currencyAr: true }}</span></div>

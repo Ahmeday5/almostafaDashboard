@@ -62,6 +62,11 @@ import { todayIsoDate } from '../../../../shared/utils/date-iso.util';
 import { PrintService } from '../../../../core/services/print.service';
 import { fetchAllPages } from '../../../../core/utils/api-list.util';
 import { DirectContractModalComponent } from '../../components/direct-contract-modal/direct-contract-modal.component';
+import { WhatsappTextButtonComponent } from '../../../../shared/components/whatsapp-text-button/whatsapp-text-button.component';
+import {
+  contractDetailsMessage,
+  installmentReminderMessage,
+} from '../../../../shared/utils/whatsapp-templates.util';
 
 const DEFAULT_PAGE_SIZE = 10;
 
@@ -99,6 +104,7 @@ import {
     CurrencyArPipe,
     SearchableSelectComponent,
     DirectContractModalComponent,
+    WhatsappTextButtonComponent,
     InstallmentScheduleTableComponent,
     ContractPaymentsTableComponent,
     InstallmentPaymentEditModalComponent,
@@ -852,6 +858,7 @@ export class StatementComponent {
           clientName: d.client.fullName,
           contractId: d.contract.id,
           treasuryName: this.treasuries().find((t) => t.id === treasuryId)?.name ?? null,
+          clientPhone: d.client.phoneNumber?.trim() || null,
         });
         this.receipt.set(result);
         // Refresh this modal's own data directly — don't rely solely on
@@ -924,6 +931,41 @@ export class StatementComponent {
   protected readonly paymentTypeLabel = paymentTypeLabel;
   protected readonly paymentTypeBadge = paymentTypeBadge;
   protected readonly isCashContract = isCashContract;
+
+  /** WhatsApp destination for the current client. */
+  protected whatsappPhone(): string | null {
+    return this.selectedClient()?.phoneNumber?.trim() || null;
+  }
+
+  /** «تذكير قسط» WhatsApp message built from the open contract's next installment. */
+  protected installmentReminderWhatsappMessage(d: ContractDetails): string {
+    const ni = d.nextInstallment;
+    return installmentReminderMessage({
+      clientName: d.client.fullName,
+      amount: ni?.amount ?? d.summary.totalRemaining,
+      dueDate: ni ? this.formatDate(ni.dueDate) : '—',
+      remainingAmount: d.summary.totalRemaining,
+    });
+  }
+
+  /** WhatsApp destination for the open contract-details modal. */
+  protected detailsWhatsappPhone(d: ContractDetails): string | null {
+    return d.client.phoneNumber?.trim() || null;
+  }
+
+  /** «تفاصيل العقد» WhatsApp message for one contract row. */
+  protected contractWhatsappMessage(row: ClientContractRow): string {
+    return contractDetailsMessage({
+      clientName: this.selectedClient()?.fullName ?? 'عميلنا',
+      dateOfSale: this.formatDate(row.dateOfSale),
+      cashPrice: row.cashPrice,
+      downPayment: row.downPayment,
+      totalAmount: row.totalContractAmount,
+      remainingAmount: row.remainingAmount,
+      installmentsCount: isCashContract(row.paymentType) ? null : row.installmentsCount,
+      installmentAmount: isCashContract(row.paymentType) ? null : row.installmentAmount,
+    });
+  }
 
   protected formatDate(value: string | null | undefined): string {
     if (!value) return '—';

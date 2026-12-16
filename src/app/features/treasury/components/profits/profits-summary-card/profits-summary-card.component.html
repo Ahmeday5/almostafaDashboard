@@ -57,6 +57,14 @@
       </dt>
       <dd [class.ps-loss]="s.distributedProfits < 0">{{ s.distributedProfits | amountAr }}</dd>
     </div>
+    <!-- الموزعة + المعلقة = صافي الأرباح (always holds). -->
+    <div class="ps-pair">
+      <dt>
+        الأرباح المعلقة
+        <app-profit-info field="Summary.PendingProfits" [fallback]="hints.pendingProfits" />
+      </dt>
+      <dd [class.ps-loss]="s.pendingProfits < 0">{{ s.pendingProfits | amountAr }}</dd>
+    </div>
     <div class="ps-pair">
       <dt>
         الأرباح الحالية

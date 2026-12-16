@@ -282,6 +282,12 @@ export interface ProfitsSummary {
   totalProfits: number;
   /** Independent of `netProfits` — the two legitimately differ (e.g. 0 for an undistributed year). */
   distributedProfits: number;
+  /**
+   * Unsettled profit treasuries still held by shareholders/admin/reps, on a
+   * collected basis. Always satisfies `distributedProfits + pendingProfits =
+   * netProfits`. Distinct from `currentProfits` (sale/trial-balance basis).
+   */
+  pendingProfits: number;
   /** Server-computed — same formula as the trial balance. Never derive it client-side. */
   currentProfits: number;
   collectedProfits: number;

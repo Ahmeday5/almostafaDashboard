@@ -138,9 +138,11 @@
           <td>
             <div class="row-actions">
               <button class="btn btn-sm btn-bl" (click)="openDetails(row)">التفاصيل</button>
-              @if (!isCashContract(row.paymentType)) {
-                <button class="btn btn-sm" (click)="editContract(row)">تعديل</button>
-              }
+              <button class="btn btn-sm" (click)="editContract(row)">تعديل</button>
+              <app-whatsapp-text-button
+                [phone]="whatsappPhone()"
+                [message]="contractWhatsappMessage(row)"
+              />
               <button
                 class="btn btn-sm btn-re"
                 [disabled]="isContractActionPending(row.id, 'cancel')"
@@ -336,9 +338,16 @@
         <span class="st-d-next-date">يستحق في {{ formatDate(ni.dueDate) }}</span>
       </div>
     </div>
-    <button class="btn btn-gr" (click)="openPayment()" [disabled]="d.summary.totalRemaining <= 0">
-      تسديد دفعة
-    </button>
+    <div class="d-flex gap-2 align-items-center">
+      <app-whatsapp-text-button
+        [phone]="detailsWhatsappPhone(d)"
+        [message]="installmentReminderWhatsappMessage(d)"
+        [label]="'تذكير قسط'"
+      />
+      <button class="btn btn-gr" (click)="openPayment()" [disabled]="d.summary.totalRemaining <= 0">
+        تسديد دفعة
+      </button>
+    </div>
   </div>
   } @else if (d.summary.totalRemaining > 0) {
   <div class="st-d-next">

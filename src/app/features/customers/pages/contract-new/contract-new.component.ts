@@ -47,7 +47,7 @@ import {
   UpdateContractFormState,
 } from '../../../contracts/models/contract.model';
 import { ContractDetails } from '../../models/client-statement.model';
-import { PaymentType, isCashContract } from '../../../contracts/constants/payment-type.const';
+import { PaymentType, toPaymentType } from '../../../contracts/constants/payment-type.const';
 import { ContractTypeSelectorComponent } from '../../../contracts/components/contract-type-selector/contract-type-selector.component';
 import {
   COMMISSION_PERCENT_VALIDATORS,
@@ -171,6 +171,18 @@ export class ContractNewComponent implements OnInit {
     () => this.values().paymentType === PaymentType.Cash,
   );
 
+  /** Cash باقي = سعر الكاش − المدفوع (never negative). */
+  protected readonly cashRemaining = computed(() => {
+    const v = this.values();
+    return Math.max(0, Number(v.cashPrice ?? 0) - Number(v.downPayment ?? 0));
+  });
+
+  /** The paid amount cannot exceed the cash sale price. */
+  protected readonly downPaymentExceedsCash = computed(() => {
+    const v = this.values();
+    return this.isCash() && Number(v.downPayment ?? 0) > Number(v.cashPrice ?? 0) + 1e-6;
+  });
+
   /** "نسبة المندوب %" — only for an admin, and only once a representative is chosen. */
   protected readonly showCommission = computed(
     () => this.isAdmin() && Number(this.values().representativeId ?? 0) > 0,
@@ -289,12 +301,8 @@ export class ContractNewComponent implements OnInit {
   }
 
   private prefillFromDetails(d: ContractDetails): void {
-    // A cash contract is final — the API rejects any edit of it.
-    if (isCashContract(d.contract.paymentType)) {
-      this.toast.error('لا يمكن تعديل عقد كاش');
-      this.router.navigate(['/customers/statement'], { queryParams: { clientId: d.client.id } });
-      return;
-    }
+    const paymentType = toPaymentType(d.contract.paymentType);
+    const cash = paymentType === PaymentType.Cash;
     this.prefilling = true;
 
     while (this.itemsArray.length > 0) this.itemsArray.removeAt(0);
@@ -323,19 +331,20 @@ export class ContractNewComponent implements OnInit {
       profitRate: d.contract.profitRate,
       installmentsCount: d.contract.installmentsCount,
       paymentFrequency: d.contract.paymentFrequency as ContractPaymentFrequency,
-      firstInstallmentDate: d.contract.firstInstallmentDate.split('T')[0],
+      firstInstallmentDate: d.contract.firstInstallmentDate?.split('T')[0] ?? this.nextMonthStr(),
       treasuryId: d.contract.treasuryId ?? null,
-      paymentType: PaymentType.Installment,
+      paymentType,
       representativeId: d.representative?.id ?? null,
       representativeCommissionPercent: d.contract.representativeCommissionPercent ?? null,
       notes: d.contract.notes ?? '',
     });
     this.prefilling = false;
+    applyPaymentTypeToForm(this.form, paymentType);
     this.form.patchValue({
       isCustomInstallmentAmount: Boolean((d.contract as { isCustomInstallmentAmount?: boolean }).isCustomInstallmentAmount),
     }, { emitEvent: false });
     this.form.get('installmentAmount')?.setValue(d.contract.installmentAmount, { emitEvent: false });
-    this.syncInstallmentControlState(this.form.get('isCustomInstallmentAmount')?.value);
+    if (!cash) this.syncInstallmentControlState(this.form.get('isCustomInstallmentAmount')?.value);
   }
 
   // ─────────── Calculations ───────────
@@ -417,7 +426,13 @@ export class ContractNewComponent implements OnInit {
   private onPaymentTypeChange(type: PaymentType): void {
     applyPaymentTypeToForm(this.form, type);
     if (type === PaymentType.Installment) {
+      if (!this.prefilling) this.form.controls.downPayment.setValue(0, { emitEvent: false });
       this.syncInstallmentControlState(this.form.controls.isCustomInstallmentAmount.value);
+    } else if (!this.prefilling) {
+      // Cash defaults to paid-in-full: المدفوع = سعر الكاش. Lower it when a باقي
+      // stays outstanding.
+      const cashPrice = Number(this.form.controls.cashPrice.value ?? 0);
+      this.form.controls.downPayment.setValue(cashPrice, { emitEvent: false });
     }
   }
 
@@ -458,6 +473,11 @@ export class ContractNewComponent implements OnInit {
     if (this.form.invalid) {
       this.form.markAllAsTouched();
       this.toast.error(this.firstInvalidFieldMessage() || 'يرجى تعبئة الحقول المطلوبة');
+      return;
+    }
+
+    if (this.downPaymentExceedsCash()) {
+      this.toast.error('المبلغ المدفوع لا يمكن أن يتجاوز سعر البيع في العقد الكاش.');
       return;
     }
 

@@ -33,9 +33,12 @@ export interface DirectContractItem {
 /**
  * Commercial terms of a contract as held by the forms.
  *
- * A **cash** contract (`paymentType = Cash`) carries only `cashPrice` and the
- * receiving `treasuryId`; the server derives everything else and records it
- * completed. An **installment** contract carries the full schedule.
+ * A **cash** contract (`paymentType = Cash`) carries `cashPrice`, the receiving
+ * `treasuryId`, and `downPayment` (= المدفوع الآن). The باقي (`cashPrice −
+ * downPayment`) is collected later as a single installment; `downPayment = 0`
+ * or `= cashPrice` both mean paid-in-full. `firstInstallmentDate` is the
+ * optional تاريخ تحصيل الباقي. An **installment** contract carries the full
+ * schedule.
  */
 export interface ContractTermsForm {
   paymentType: PaymentType;
@@ -97,6 +100,13 @@ export function buildContractTerms(form: ContractTermsForm): ContractTermsPayloa
     payload.paymentFrequency = form.paymentFrequency;
     payload.firstInstallmentDate = form.firstInstallmentDate;
     if (form.isCustomInstallmentAmount) payload.isCustomInstallmentAmount = true;
+  } else {
+    // Cash — paid in two parts. `downPayment` = المدفوع الآن (0 or = cashPrice
+    // both mean paid in full). When a باقي remains, send تاريخ تحصيل الباقي so
+    // the server dates the single remaining installment (it falls back to
+    // `dateOfSale` when omitted).
+    payload.downPayment = form.downPayment;
+    if (form.firstInstallmentDate) payload.firstInstallmentDate = form.firstInstallmentDate;
   }
 
   if (form.representativeId && form.representativeId > 0) {

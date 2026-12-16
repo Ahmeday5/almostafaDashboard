@@ -8,21 +8,27 @@ import { RepsService } from '../../reps/services/reps.service';
  * Controls that only exist for an installment (آجل) contract. A cash contract
  * disables them — disabled controls are excluded from validation and from
  * `form.value`, and `buildContractTerms()` drops them from the payload.
+ *
+ * `downPayment` and `firstInstallmentDate` are NOT here: a cash contract may
+ * now be paid in two parts (مدفوع الآن + باقي), so it carries `downPayment`
+ * (= المدفوع) and an optional `firstInstallmentDate` (= تاريخ تحصيل الباقي).
  */
 export const INSTALLMENT_ONLY_CONTROLS = [
-  'downPayment',
   'profitRate',
   'installmentsCount',
   'installmentAmount',
   'isCustomInstallmentAmount',
   'paymentFrequency',
-  'firstInstallmentDate',
 ] as const;
 
 /**
  * Enables / disables the installment-only controls for the chosen type.
  * `installmentAmount` stays under the form's own custom-amount toggle, so it
  * is left disabled here and the caller re-syncs it for آجل.
+ *
+ * `downPayment` and `firstInstallmentDate` are shared by both types and are
+ * left untouched here — the cash branch of the form keeps using them for the
+ * "المدفوع" / "تاريخ تحصيل الباقي" pair.
  */
 export function applyPaymentTypeToForm(form: FormGroup, type: PaymentType): void {
   const cash = type === PaymentType.Cash;

@@ -50,8 +50,8 @@ import {
 } from '../../../contracts/models/contract.model';
 import {
   PaymentType,
-  isCashContract,
   paymentTypeLabel,
+  toPaymentType,
 } from '../../../contracts/constants/payment-type.const';
 import { ContractTypeSelectorComponent } from '../../../contracts/components/contract-type-selector/contract-type-selector.component';
 import {
@@ -84,7 +84,7 @@ const WIZARD_STEPS: readonly WizardStep[] = [
   {
     key: 'payment',
     label: 'الدفع / الأقساط',
-    controls: ['cashPrice', 'treasuryId', 'notes', ...INSTALLMENT_ONLY_CONTROLS],
+    controls: ['cashPrice', 'treasuryId', 'downPayment', 'firstInstallmentDate', 'notes', ...INSTALLMENT_ONLY_CONTROLS],
   },
   { key: 'review', label: 'مراجعة', controls: [] },
 ];
@@ -228,6 +228,18 @@ export class DirectContractModalComponent {
   });
 
   protected readonly isCash = computed(() => this.values().paymentType === PaymentType.Cash);
+
+  /** Cash باقي = سعر الكاش − المدفوع (never negative). */
+  protected readonly cashRemaining = computed(() => {
+    const v = this.values();
+    return Math.max(0, Number(v.cashPrice ?? 0) - Number(v.downPayment ?? 0));
+  });
+
+  /** The paid amount cannot exceed the cash sale price. */
+  protected readonly downPaymentExceedsCash = computed(() => {
+    const v = this.values();
+    return this.isCash() && Number(v.downPayment ?? 0) > Number(v.cashPrice ?? 0) + 1e-6;
+  });
   protected readonly showCommission = computed(
     () => this.isAdmin() && Number(this.values().representativeId ?? 0) > 0,
   );
@@ -237,7 +249,8 @@ export class DirectContractModalComponent {
     this.values(); // dependency
     const cashPrice = Number(v.cashPrice ?? 0);
     const cash = v.paymentType === PaymentType.Cash;
-    const downPayment = cash ? 0 : Number(v.downPayment ?? 0);
+    // Cash is paid in two parts: downPayment = المدفوع الآن, afterDown = الباقي.
+    const downPayment = Number(v.downPayment ?? 0);
     const profitRate = cash ? 0 : Number(v.profitRate ?? 0);
     const count = Math.max(1, Number(v.installmentsCount ?? 1));
     const afterDown = Math.max(0, cashPrice - downPayment);
@@ -322,6 +335,10 @@ export class DirectContractModalComponent {
     if (invalid) {
       this.markStepTouched(this.currentStep());
       this.toast.error(invalid);
+      return;
+    }
+    if (this.currentStep().key === 'payment' && this.downPaymentExceedsCash()) {
+      this.toast.error('المبلغ المدفوع لا يمكن أن يتجاوز سعر البيع في العقد الكاش.');
       return;
     }
     if (this.currentStep().key === 'payment' && this.customInstallmentOverflows()) {
@@ -462,6 +479,11 @@ export class DirectContractModalComponent {
         return;
       }
     }
+    if (this.downPaymentExceedsCash()) {
+      this.goToStep(WIZARD_STEPS.findIndex((s) => s.key === 'payment'));
+      this.toast.error('المبلغ المدفوع لا يمكن أن يتجاوز سعر البيع في العقد الكاش.');
+      return;
+    }
     if (this.customInstallmentOverflows()) {
       this.goToStep(WIZARD_STEPS.findIndex((s) => s.key === 'payment'));
       this.toast.error('قيمة القسط المدخلة أكبر من إجمالي العقد المتوقع لعدد الأقساط المحدد.');
@@ -555,7 +577,14 @@ export class DirectContractModalComponent {
   private onPaymentTypeChange(type: PaymentType): void {
     applyPaymentTypeToForm(this.form, type);
     if (type === PaymentType.Installment) {
+      // آجل starts with no المقدم; let the operator enter it.
+      if (!this.prefilling) this.form.controls.downPayment.setValue(null, { emitEvent: false });
       this.syncInstallmentControlState(this.form.controls.isCustomInstallmentAmount.value);
+    } else if (!this.prefilling) {
+      // Cash defaults to paid-in-full: المدفوع = سعر الكاش. The operator lowers
+      // it when part of the price stays outstanding (باقي).
+      const cashPrice = Number(this.form.controls.cashPrice.value ?? 0);
+      this.form.controls.downPayment.setValue(cashPrice || null, { emitEvent: false });
     }
   }
 
@@ -601,12 +630,8 @@ export class DirectContractModalComponent {
       next: (d) => {
         this.loadingDetails.set(false);
 
-        // A cash contract is final — the API rejects any edit of it.
-        if (isCashContract(d.contract.paymentType)) {
-          this.toast.error('لا يمكن تعديل عقد كاش');
-          this.closed.emit();
-          return;
-        }
+        const paymentType = toPaymentType(d.contract.paymentType);
+        const cash = paymentType === PaymentType.Cash;
 
         this.prefilling = true;
         while (this.itemsArray.length > 0) this.itemsArray.removeAt(0);
@@ -622,7 +647,7 @@ export class DirectContractModalComponent {
         });
 
         this.form.patchValue({
-          paymentType: PaymentType.Installment,
+          paymentType,
           clientId: d.client.id,
           dateOfSale: d.contract.dateOfSale.split('T')[0],
           cashPrice: d.contract.cashPrice,
@@ -630,7 +655,7 @@ export class DirectContractModalComponent {
           profitRate: d.contract.profitRate,
           installmentsCount: d.contract.installmentsCount,
           paymentFrequency: d.contract.paymentFrequency as ContractPaymentFrequency,
-          firstInstallmentDate: d.contract.firstInstallmentDate.split('T')[0],
+          firstInstallmentDate: d.contract.firstInstallmentDate?.split('T')[0] ?? this.nextMonthStr(),
           treasuryId: Number(d.contract.treasuryId),
           representativeId: d.representative?.id ?? null,
           representativeCommissionPercent: d.contract.representativeCommissionPercent ?? null,
@@ -639,9 +664,9 @@ export class DirectContractModalComponent {
           isCustomInstallmentAmount: Boolean((d.contract as { isCustomInstallmentAmount?: boolean }).isCustomInstallmentAmount),
         }, { emitEvent: false });
         this.prefilling = false;
-        applyPaymentTypeToForm(this.form, PaymentType.Installment);
+        applyPaymentTypeToForm(this.form, paymentType);
         this.form.controls.installmentAmount.setValue(d.contract.installmentAmount, { emitEvent: false });
-        this.syncInstallmentControlState(this.form.controls.isCustomInstallmentAmount.value);
+        if (!cash) this.syncInstallmentControlState(this.form.controls.isCustomInstallmentAmount.value);
       },
       error: () => {
         this.loadingDetails.set(false);
