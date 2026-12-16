@@ -27,6 +27,27 @@ export interface PrintColumn<T> {
     | ((value: unknown, row: T) => string);
   /** Visual emphasis — use sparingly (totals, identifiers). */
   readonly bold?: boolean;
+  /**
+   * Semantic colour of the cell's text (receipts green, payments red,
+   * running balance blue…). A function lets the colour depend on the row.
+   * Empty cells (`—`) stay neutral regardless.
+   */
+  readonly tone?: PrintTone | ((row: T) => PrintTone | undefined);
+}
+
+/** Semantic colour of a printed cell. */
+export type PrintTone = 'positive' | 'negative' | 'info';
+
+/** Hex colour for a {@link PrintTone}, shared by every printable document. */
+export const PRINT_TONE_COLOR: Readonly<Record<PrintTone, string>> = {
+  positive: '#0f7b3f',
+  negative: '#c0392b',
+  info: '#1d4ed8',
+};
+
+/** Resolves a column's tone for a row (static value or per-row function). */
+export function resolvePrintTone<T>(col: PrintColumn<T>, row: T): PrintTone | undefined {
+  return typeof col.tone === 'function' ? col.tone(row) : col.tone;
 }
 
 /**
@@ -41,6 +62,15 @@ export function serialColumn<T extends object>(
   return { key: (row) => serial.get(row) ?? '', header, align: 'center' };
 }
 
+/** One totals cell: plain text, or text carrying a semantic colour. */
+export type PrintTotalsCell = string | null | { readonly text: string; readonly tone?: PrintTone };
+
+/** Normalises a totals cell to `{ text, tone }`. */
+export function normalizeTotalsCell(cell: PrintTotalsCell): { text: string; tone?: PrintTone } {
+  if (cell === null || cell === undefined) return { text: '' };
+  return typeof cell === 'string' ? { text: cell } : { text: cell.text, tone: cell.tone };
+}
+
 /** Optional totals row appended below the table body. */
 export interface PrintTotals {
   /** Label cell text (defaults to "الإجمالي"). */
@@ -49,9 +79,10 @@ export interface PrintTotals {
   readonly labelColSpan?: number;
   /**
    * Cells after the label. Each entry's index maps 1-to-1 against the columns
-   * starting at `labelColSpan`. Use `null` for an empty cell.
+   * starting at `labelColSpan`. Use `null` for an empty cell; pass
+   * `{ text, tone }` to colour a total (green receipts, red payments…).
    */
-  readonly cells: ReadonlyArray<string | null>;
+  readonly cells: ReadonlyArray<PrintTotalsCell>;
 }
 
 const EMPTY = '—';

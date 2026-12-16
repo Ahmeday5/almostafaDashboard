@@ -127,7 +127,11 @@
           <td>
             <div class="cl-row-name">
               <div class="cl-avatar" aria-hidden="true">
-                {{ c.fullName.charAt(0).toUpperCase() }}
+                @if (c.imageUrl) {
+                  <img [src]="c.imageUrl" [alt]="c.fullName" class="cl-avatar-img" loading="lazy" />
+                } @else {
+                  {{ c.fullName.charAt(0).toUpperCase() }}
+                }
               </div>
               <div class="cl-row-name-text">
                 <span class="fw-600">{{ c.fullName }}</span>

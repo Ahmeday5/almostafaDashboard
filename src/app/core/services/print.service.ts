@@ -4,9 +4,12 @@ import { environment } from '../../../environments/environment';
 import {
   PrintColumn,
   PrintTotals,
+  PRINT_TONE_COLOR,
   escapeHtml as esc,
   formatPrintCell,
   formatPrintDateTime,
+  normalizeTotalsCell,
+  resolvePrintTone,
 } from '../utils/print-format.util';
 
 export type { PrintColumn, PrintTotals } from '../utils/print-format.util';
@@ -237,7 +240,9 @@ export class PrintService {
                 ${columns
                   .map((c) => {
                     const text = formatPrintCell(c, row);
-                    return `<td class="ta-${c.align ?? 'start'}${c.bold ? ' td-bold' : ''}">${esc(text)}</td>`;
+                    const tone = text && text !== '—' ? resolvePrintTone(c, row) : undefined;
+                    const style = tone ? ` style="color:${PRINT_TONE_COLOR[tone]}"` : '';
+                    return `<td class="ta-${c.align ?? 'start'}${c.bold ? ' td-bold' : ''}"${style}>${esc(text)}</td>`;
                   })
                   .join('')}
               </tr>`,
@@ -253,10 +258,13 @@ export class PrintService {
   private buildTotalsRow(columnCount: number, totals: PrintTotals): string {
     const labelSpan = Math.max(1, totals.labelColSpan ?? 1);
     const remaining = columnCount - labelSpan;
-    const cells = totals.cells.slice(0, remaining);
-    const padding = Array.from({ length: Math.max(0, remaining - cells.length) }, () => '');
-    const allCells = [...cells, ...padding]
-      .map((v) => `<td class="ta-end td-bold">${esc(v ?? '')}</td>`)
+    const cells = totals.cells.slice(0, remaining).map(normalizeTotalsCell);
+    while (cells.length < remaining) cells.push({ text: '' });
+    const allCells = cells
+      .map(({ text, tone }) => {
+        const style = text && tone ? ` style="color:${PRINT_TONE_COLOR[tone]}"` : '';
+        return `<td class="ta-end td-bold"${style}>${esc(text)}</td>`;
+      })
       .join('');
     return `
       <tfoot>

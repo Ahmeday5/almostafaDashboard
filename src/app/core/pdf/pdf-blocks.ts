@@ -2,9 +2,12 @@ import { environment } from '../../../environments/environment';
 import {
   PrintColumn,
   PrintTotals,
+  PRINT_TONE_COLOR,
   escapeHtml as esc,
   formatPrintCell,
   formatPrintDateTime,
+  normalizeTotalsCell,
+  resolvePrintTone,
 } from '../utils/print-format.util';
 import { PdfField, PdfHtmlBlock, PdfMetric, PdfTableBlock, PdfTone } from './pdf.models';
 
@@ -135,7 +138,12 @@ export function dataTable<T>(opts: {
 
   const rows = opts.rows.map((row) =>
     `<tr>${columns
-      .map((c) => `<td class="${align(c)}${c.bold ? ' b' : ''} num">${esc(formatPrintCell(c, row))}</td>`)
+      .map((c) => {
+        const text = formatPrintCell(c, row);
+        const tone = text && text !== '—' ? resolvePrintTone(c, row) : undefined;
+        const style = tone ? ` style="color:${PRINT_TONE_COLOR[tone]}"` : '';
+        return `<td class="${align(c)}${c.bold ? ' b' : ''} num"${style}>${esc(text)}</td>`;
+      })
       .join('')}</tr>`,
   );
 
@@ -153,12 +161,17 @@ export function dataTable<T>(opts: {
 function totalsRow(columnCount: number, totals: PrintTotals): string {
   const labelSpan = Math.max(1, totals.labelColSpan ?? 1);
   const remaining = Math.max(0, columnCount - labelSpan);
-  const cells = [...totals.cells.slice(0, remaining)];
-  while (cells.length < remaining) cells.push(null);
+  const cells = totals.cells.slice(0, remaining).map(normalizeTotalsCell);
+  while (cells.length < remaining) cells.push({ text: '' });
   return `
     <tr class="row-total">
       <td colspan="${labelSpan}">${esc(totals.label ?? 'الإجمالي')}</td>
-      ${cells.map((v) => `<td class="ta-end num">${esc(v ?? '')}</td>`).join('')}
+      ${cells
+        .map(({ text, tone }) => {
+          const style = text && tone ? ` style="color:${PRINT_TONE_COLOR[tone]}"` : '';
+          return `<td class="ta-end num"${style}>${esc(text)}</td>`;
+        })
+        .join('')}
     </tr>`;
 }
 

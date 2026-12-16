@@ -19,6 +19,7 @@ import {
   CreateClientPayload,
   CreatedClient,
   DashboardClient,
+  UpdateClientPayload,
 } from '../../models/dashboard-client.model';
 
 /** Egyptian mobile: 010 / 011 / 012 / 015 + 8 digits. */
@@ -37,6 +38,22 @@ const EG_NATIONAL_ID = /^[0-9]{14}$/;
     PasswordInputComponent,
   ],
   templateUrl: './client-form-modal.component.html',
+  styles: [`
+    .cfm-photo {
+      width: 72px;
+      height: 72px;
+      border-radius: 50%;
+      overflow: hidden;
+      flex: 0 0 auto;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: var(--bs-secondary-bg, #eef1f6);
+      color: var(--bs-secondary-color, #8a93a4);
+      border: 1px solid var(--bs-border-color, #dce1ea);
+    }
+    .cfm-photo img { width: 100%; height: 100%; object-fit: cover; }
+  `],
 })
 export class ClientFormModalComponent {
   // ── inputs ──
@@ -59,6 +76,16 @@ export class ClientFormModalComponent {
   protected readonly loadingDetail = signal(false);
   protected readonly serverError = signal<string | null>(null);
   protected readonly sameAsPhone = signal(true);
+
+  // ── photo ──
+  /** The file the user just picked (null = keep existing / none). */
+  private readonly imageFile = signal<File | null>(null);
+  /** Preview URL: an object URL for a freshly-picked file, else the server photo. */
+  protected readonly imagePreview = signal<string | null>(null);
+  /** Last object URL created, so we can revoke it and avoid a memory leak. */
+  private objectUrl: string | null = null;
+  /** The client's current server photo (edit mode), shown until replaced. */
+  private existingImageUrl: string | null = null;
 
   // ── form ──
   protected readonly form = this.fb.nonNullable.group({
@@ -123,6 +150,35 @@ export class ClientFormModalComponent {
     }
   }
 
+  /** Handles the file input: validates it's an image, builds a preview. */
+  protected onImageSelected(event: Event): void {
+    const input = event.target as HTMLInputElement;
+    const file = input.files?.[0] ?? null;
+    if (!file) return;
+
+    if (!file.type.startsWith('image/')) {
+      this.toast.error('من فضلك اختر ملف صورة صالح');
+      input.value = '';
+      return;
+    }
+    // Guard against oversized uploads (5 MB).
+    if (file.size > 5 * 1024 * 1024) {
+      this.toast.error('حجم الصورة كبير جدًا (الحد الأقصى 5 ميجابايت)');
+      input.value = '';
+      return;
+    }
+
+    this.imageFile.set(file);
+    this.setPreviewFromFile(file);
+  }
+
+  /** Clears a picked photo. In edit mode this reverts to the server photo. */
+  protected removeImage(): void {
+    this.imageFile.set(null);
+    this.revokeObjectUrl();
+    this.imagePreview.set(this.existingImageUrl);
+  }
+
   protected onSubmit(): void {
     if (this.submitting() || this.loadingDetail()) return;
 
@@ -176,6 +232,7 @@ export class ClientFormModalComponent {
     this.loadingDetail.set(false);
     this.sameAsPhone.set(true);
     this.setPasswordRequired(true);
+    this.resetImage(null);
     this.form.reset({
       fullName: '',
       email: '',
@@ -196,6 +253,7 @@ export class ClientFormModalComponent {
   private enterEditMode(row: DashboardClient): void {
     this.setPasswordRequired(false);
     this.sameAsPhone.set(false);
+    this.resetImage(row.imageUrl);
     this.form.controls.whatsappNumber.enable({ emitEvent: false });
     this.form.reset({
       fullName: row.fullName,
@@ -219,6 +277,10 @@ export class ClientFormModalComponent {
           phoneNumber: full.phoneNumber,
           whatsappNumber: full.whatsappNumber ?? '',
         });
+        // Refresh the existing-photo reference from the fuller record, but
+        // don't clobber a photo the user may have already picked.
+        this.existingImageUrl = full.imageUrl ?? null;
+        if (!this.imageFile()) this.imagePreview.set(this.existingImageUrl);
         const synced =
           !!full.whatsappNumber && full.whatsappNumber === full.phoneNumber;
         this.sameAsPhone.set(synced);
@@ -268,10 +330,11 @@ export class ClientFormModalComponent {
       phoneNumber: raw.phoneNumber.trim(),
       whatsappNumber: this.resolvedWhatsapp(),
       password: raw.password,
+      image: this.imageFile(),
     };
   }
 
-  private toUpdatePayload() {
+  private toUpdatePayload(): UpdateClientPayload {
     const raw = this.form.getRawValue();
     return {
       fullName: raw.fullName.trim(),
@@ -280,11 +343,35 @@ export class ClientFormModalComponent {
       address: raw.address.trim(),
       phoneNumber: raw.phoneNumber.trim(),
       whatsappNumber: this.resolvedWhatsapp(),
+      image: this.imageFile(),
     };
   }
 
   private resolvedWhatsapp(): string {
     const raw = this.form.getRawValue();
     return (this.sameAsPhone() ? raw.phoneNumber : raw.whatsappNumber).trim();
+  }
+
+  // ─────────────── photo helpers ───────────────
+
+  /** Resets photo state for a fresh open: no picked file, show server photo. */
+  private resetImage(existing: string | null): void {
+    this.imageFile.set(null);
+    this.revokeObjectUrl();
+    this.existingImageUrl = existing;
+    this.imagePreview.set(existing);
+  }
+
+  private setPreviewFromFile(file: File): void {
+    this.revokeObjectUrl();
+    this.objectUrl = URL.createObjectURL(file);
+    this.imagePreview.set(this.objectUrl);
+  }
+
+  private revokeObjectUrl(): void {
+    if (this.objectUrl) {
+      URL.revokeObjectURL(this.objectUrl);
+      this.objectUrl = null;
+    }
   }
 }

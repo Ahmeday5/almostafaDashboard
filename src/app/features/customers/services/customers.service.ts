@@ -99,7 +99,7 @@ export class CustomersService {
   createClient(payload: CreateClientPayload): Observable<CreatedClient> {
     return this.api.post<CreatedClient>(
       API_ENDPOINTS.clients.base,
-      this.normalizeCreate(payload),
+      this.buildCreateForm(payload),
       {
         context: withInlineHandling(
           withCacheInvalidate([CLIENTS_CACHE_KEY]),
@@ -108,16 +108,23 @@ export class CustomersService {
     );
   }
 
-  private normalizeCreate(payload: CreateClientPayload): CreateClientPayload {
-    return {
-      fullName: payload.fullName.trim(),
-      email: payload.email.trim(),
-      nationalId: payload.nationalId.trim(),
-      address: payload.address.trim(),
-      phoneNumber: payload.phoneNumber.trim(),
-      whatsappNumber: payload.whatsappNumber.trim(),
-      password: payload.password,
-    };
+  /**
+   * Builds the `multipart/form-data` body for client creation. The browser
+   * sets `Content-Type` (with the boundary) automatically for a `FormData`
+   * body — we must not set it ourselves. The optional photo is appended
+   * only when present, so a client without a photo sends no `Image` field.
+   */
+  private buildCreateForm(payload: CreateClientPayload): FormData {
+    const fd = new FormData();
+    fd.append('FullName', payload.fullName.trim());
+    fd.append('Email', payload.email.trim());
+    fd.append('NationalId', payload.nationalId.trim());
+    fd.append('Address', payload.address.trim());
+    fd.append('PhoneNumber', payload.phoneNumber.trim());
+    fd.append('WhatsappNumber', payload.whatsappNumber.trim());
+    fd.append('Password', payload.password);
+    if (payload.image) fd.append('Image', payload.image);
+    return fd;
   }
 
   /**
@@ -150,22 +157,28 @@ export class CustomersService {
   ): Observable<CreatedClient> {
     return this.api.put<CreatedClient>(
       API_ENDPOINTS.clients.byId(id),
-      this.normalizeUpdate(payload),
+      this.buildUpdateForm(payload),
       {
         context: withInlineHandling(withCacheInvalidate([CLIENTS_CACHE_KEY])),
       },
     );
   }
 
-  private normalizeUpdate(payload: UpdateClientPayload): UpdateClientPayload {
-    return {
-      fullName: payload.fullName.trim(),
-      email: payload.email.trim(),
-      nationalId: payload.nationalId.trim(),
-      address: payload.address.trim(),
-      phoneNumber: payload.phoneNumber.trim(),
-      whatsappNumber: payload.whatsappNumber.trim(),
-    };
+  /**
+   * Builds the `multipart/form-data` body for a client update. A new photo is
+   * appended only when the user picked one; leaving `Image` out tells the
+   * server to keep the existing photo.
+   */
+  private buildUpdateForm(payload: UpdateClientPayload): FormData {
+    const fd = new FormData();
+    fd.append('FullName', payload.fullName.trim());
+    fd.append('Email', payload.email.trim());
+    fd.append('NationalId', payload.nationalId.trim());
+    fd.append('Address', payload.address.trim());
+    fd.append('PhoneNumber', payload.phoneNumber.trim());
+    fd.append('WhatsappNumber', payload.whatsappNumber.trim());
+    if (payload.image) fd.append('Image', payload.image);
+    return fd;
   }
 
   /**

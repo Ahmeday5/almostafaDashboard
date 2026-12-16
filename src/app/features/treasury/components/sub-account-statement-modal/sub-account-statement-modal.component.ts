@@ -226,39 +226,55 @@ export class SubAccountStatementModalComponent {
         .refreshStatement(account.id, { pageIndex, pageSize })
         .pipe(map((s) => s.vouchers)),
     ).pipe(
-      map((rows): PrintConfig<SubAccountVoucher> => ({
-        title: 'كشف حساب فرعي',
-        subtitle: account.name,
-        meta: [
-          { label: 'رقم الهاتف', value: account.phoneNumber || '—' },
-          { label: 'الرصيد الحالي', value: formatPrintCurrency(account.balance) },
-          { label: 'عدد السندات', value: String(rows.length) },
-        ],
-        orientation: 'landscape',
-        columns: [
-          { key: 'date', header: 'التاريخ', align: 'center', format: 'shortDate' },
-          serialColumn(rows),
-          {
-            key: 'type',
-            header: 'النوع',
-            align: 'center',
-            format: (v) => VOUCHER_TYPE_LABELS[v as VoucherType] ?? String(v),
-          },
-          { key: 'amount', header: 'المبلغ', align: 'end', format: 'currency', bold: true },
-          { key: 'balanceAfter', header: 'الرصيد بعد', align: 'end', format: 'currency' },
-          { key: 'notes', header: 'ملاحظات', align: 'start' },
-        ],
-        totals: {
-          label: 'الإجمالي (قبض / صرف)',
-          labelColSpan: 3,
-          cells: [
-            `${Math.round(sumOf(rows, VoucherType.Receipt)).toLocaleString('ar-EG')} / ${Math.round(sumOf(rows, VoucherType.Payment)).toLocaleString('ar-EG')} ج.م`,
-            formatPrintCurrency(account.balance),
-            '',
+      map((unordered): PrintConfig<SubAccountVoucher> => {
+        // Oldest → newest, so the running balance reads top-to-bottom.
+        const rows = [...unordered].sort(
+          (a, b) => new Date(a.date).getTime() - new Date(b.date).getTime(),
+        );
+        return {
+          title: 'كشف حساب فرعي',
+          subtitle: account.name,
+          meta: [
+            { label: 'رقم الهاتف', value: account.phoneNumber || '—' },
+            { label: 'الرصيد الحالي', value: formatPrintCurrency(account.balance) },
+            { label: 'عدد السندات', value: String(rows.length) },
           ],
-        },
-        rows,
-      })),
+          orientation: 'landscape',
+          columns: [
+            { key: 'date', header: 'التاريخ', align: 'center', format: 'shortDate' },
+            serialColumn(rows),
+            {
+              key: (r) => (r.type === VoucherType.Receipt ? r.amount : null),
+              header: 'سند القبض',
+              align: 'end',
+              format: 'currency',
+              bold: true,
+              tone: 'positive',
+            },
+            {
+              key: (r) => (r.type === VoucherType.Payment ? r.amount : null),
+              header: 'سند الصرف',
+              align: 'end',
+              format: 'currency',
+              bold: true,
+              tone: 'negative',
+            },
+            { key: 'balanceAfter', header: 'الرصيد بعد', align: 'end', format: 'currency', tone: 'info' },
+            { key: 'notes', header: 'ملاحظات', align: 'start' },
+          ],
+          totals: {
+            label: 'الإجمالي',
+            labelColSpan: 2,
+            cells: [
+              { text: formatPrintCurrency(sumOf(rows, VoucherType.Receipt)), tone: 'positive' },
+              { text: formatPrintCurrency(sumOf(rows, VoucherType.Payment)), tone: 'negative' },
+              { text: formatPrintCurrency(account.balance), tone: 'info' },
+              '',
+            ],
+          },
+          rows,
+        };
+      }),
     );
   }
 

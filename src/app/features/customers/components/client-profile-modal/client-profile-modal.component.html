@@ -10,7 +10,13 @@
 
     <!-- ── Header: avatar + name + stats ── -->
     <div class="cpm-header">
-      <div class="cpm-avatar" aria-hidden="true">{{ initials(p.client.fullName) }}</div>
+      <div class="cpm-avatar" aria-hidden="true">
+        @if (p.client.imageUrl) {
+          <img [src]="p.client.imageUrl" [alt]="p.client.fullName" class="cpm-avatar-img" />
+        } @else {
+          {{ initials(p.client.fullName) }}
+        }
+      </div>
       <div class="cpm-header-body">
         <div class="cpm-name d-flex align-items-center gap-2">
           <span>{{ p.client.fullName }}</span>

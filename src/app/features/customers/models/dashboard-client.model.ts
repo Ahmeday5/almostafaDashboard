@@ -60,6 +60,8 @@ export interface DashboardClient {
   status: DashboardClientStatus;
   /** App self-registrations arrive `false` and need an admin to activate them. */
   isActive: boolean;
+  /** Full, ready-to-render photo URL. `null` when the client has no photo. */
+  imageUrl: string | null;
 }
 
 /** Query params accepted by `GET /dashboard/clients`. */
@@ -88,7 +90,11 @@ export interface DashboardClientsResponse {
   clients: PagedResponse<DashboardClient>;
 }
 
-/** POST /dashboard/clients body. The backend creates the linked AppUser. */
+/**
+ * POST /dashboard/clients body. The backend creates the linked AppUser.
+ * Sent as `multipart/form-data` (see {@link CustomersService.createClient})
+ * so the optional photo can ride along.
+ */
 export interface CreateClientPayload {
   fullName: string;
   email: string;
@@ -97,12 +103,14 @@ export interface CreateClientPayload {
   phoneNumber: string;
   whatsappNumber: string;
   password: string;
+  /** Optional photo. Omitted from the request when `null`/absent. */
+  image?: File | null;
 }
 
 /**
  * PUT /dashboard/clients/{id} body. Same shape as the create payload but
  * without `password` (credentials are not edited here). `nationalId` may be
- * an empty string — it is optional.
+ * an empty string — it is optional. Sent as `multipart/form-data`.
  */
 export interface UpdateClientPayload {
   fullName: string;
@@ -111,6 +119,11 @@ export interface UpdateClientPayload {
   address: string;
   phoneNumber: string;
   whatsappNumber: string;
+  /**
+   * Optional new photo. When omitted/`null` the server keeps the existing
+   * photo; when present it replaces it.
+   */
+  image?: File | null;
 }
 
 /**
@@ -126,6 +139,8 @@ export interface CreatedClient {
   phoneNumber: string;
   whatsappNumber: string;
   createdAt: string;
+  /** Full, ready-to-render photo URL. `null` when the client has no photo. */
+  imageUrl: string | null;
 }
 
 /**
@@ -148,6 +163,8 @@ export interface ClientProfileClient {
   floor: string | null;
   department: string | null;
   isActive: boolean;
+  /** Full, ready-to-render photo URL. `null` when the client has no photo. */
+  imageUrl: string | null;
 }
 
 /** Full response of `GET /dashboard/clients/{id}`. */

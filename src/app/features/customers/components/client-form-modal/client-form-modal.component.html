@@ -8,6 +8,40 @@
 >
   <form [formGroup]="form" (ngSubmit)="onSubmit()" novalidate autocomplete="off">
     <div class="row g-3">
+      <!-- ── Client photo (optional) ── -->
+      <div class="col-12">
+        <label class="form-label">صورة العميل <span class="text-muted">(اختياري)</span></label>
+        <div class="d-flex align-items-center gap-3">
+          <div class="cfm-photo" aria-hidden="true">
+            @if (imagePreview(); as src) {
+              <img [src]="src" alt="صورة العميل" />
+            } @else {
+              <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="8" r="4" />
+                <path d="M4 20c0-4 3.6-7 8-7s8 3 8 7" />
+              </svg>
+            }
+          </div>
+          <div class="d-flex flex-column gap-2">
+            <label class="btn btn-sm btn-outline-blue mb-0">
+              {{ imagePreview() ? 'تغيير الصورة' : 'اختيار صورة' }}
+              <input
+                type="file"
+                accept="image/*"
+                class="d-none"
+                (change)="onImageSelected($event)"
+              />
+            </label>
+            @if (imagePreview()) {
+              <button type="button" class="btn btn-sm btn-outline-secondary" (click)="removeImage()">
+                إزالة
+              </button>
+            }
+          </div>
+        </div>
+      </div>
+
       <div class="col-12 col-md-6">
         <label class="form-label">الاسم الكامل</label>
         <input
