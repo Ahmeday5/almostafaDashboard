@@ -27,6 +27,8 @@ import {
   PurchaseInvoice,
   PurchaseInvoiceListItem,
 } from '../../models/invoice.model';
+import { toTreasuryOption } from '../../../treasury/utils/treasury-lookup.util';
+import { TreasuryLookupItem } from '../../../treasury/models/treasury-lookup.model';
 
 /**
  * Partial / full payment dialog for a non-Draft purchase invoice.
@@ -74,7 +76,7 @@ export class PayInvoiceModalComponent {
   // ── state ──
   protected readonly submitting = signal(false);
   protected readonly serverError = signal<string | null>(null);
-  protected readonly treasuries = signal<LookupItem[]>([]);
+  protected readonly treasuries = signal<TreasuryLookupItem[]>([]);
   protected readonly loadingTreasuries = signal(false);
   protected readonly draftAmount = signal(0);
 
@@ -92,7 +94,7 @@ export class PayInvoiceModalComponent {
   );
 
   protected readonly treasuryOptions = computed<SearchableSelectOption[]>(() =>
-    this.treasuries().map((t) => ({ value: t.id, label: t.name })),
+    this.treasuries().map(toTreasuryOption),
   );
 
   // ── form ──

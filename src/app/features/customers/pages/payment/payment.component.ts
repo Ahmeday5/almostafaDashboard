@@ -40,6 +40,8 @@ import { todayIsoDate } from '../../../../shared/utils/date-iso.util';
 import { HttpCacheService } from '../../../../core/services/http-cache.service';
 import { onInvalidate } from '../../../../core/utils/auto-refresh.util';
 import { formatAmount, roundMoney } from '../../utils/installment-schedule.util';
+import { TreasuryLookupItem } from '../../../treasury/models/treasury-lookup.model';
+import { TreasuryLabelPipe } from '../../../../shared/pipes/treasury-label.pipe';
 
 const CONTRACT_PAGE_SIZE = 100;
 
@@ -48,6 +50,7 @@ const CONTRACT_PAGE_SIZE = 100;
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
+    TreasuryLabelPipe,
     FormsModule,
     BadgeComponent,
     CurrencyArPipe,
@@ -69,7 +72,7 @@ export class PaymentComponent {
   // ── lookup data ──
   protected readonly clients = signal<DashboardClient[]>([]);
   protected readonly contracts = signal<ClientContractRow[]>([]);
-  protected readonly treasuries = signal<LookupItem[]>([]);
+  protected readonly treasuries = signal<TreasuryLookupItem[]>([]);
   protected readonly contractDetails = signal<ContractDetails | null>(null);
   protected readonly recentPayments = signal<PaymentRecord[]>([]);
 

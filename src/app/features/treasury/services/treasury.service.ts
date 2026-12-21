@@ -1,5 +1,6 @@
 import { inject, Injectable } from '@angular/core';
 import { Observable } from 'rxjs';
+import { map } from 'rxjs/operators';
 import {
   Treasury,
   CreateTreasuryPayload,
@@ -27,7 +28,8 @@ import {
   withInlineHandling,
 } from '../../../core/http/http-context.tokens';
 import { toList, toPaged } from '../../../core/utils/api-list.util';
-import { LookupItem } from '../../../core/models/lookup.model';
+import { TreasuryLookupItem } from '../models/treasury-lookup.model';
+import { normalizeTreasuryLookup } from '../utils/treasury-lookup.util';
 
 const TREASURY_CACHE_KEY = 'treasur';
 const TREASURY_TTL_MS = 15 * 60 * 1000;
@@ -60,14 +62,21 @@ export class TreasuryService {
       })
       .pipe(toList<Treasury>());
   }
-  
 
-  lookup(): Observable<LookupItem[]> {
+  /**
+   * Treasuries the current user may pick, scoped server-side (representatives
+   * also get every treasury shared with all representatives). Use as-is —
+   * never filter it by representative on the client.
+   */
+  lookup(): Observable<TreasuryLookupItem[]> {
     return this.api
       .get<unknown>(API_ENDPOINTS.treasuries.lookup, {
         context: withCache({ ttlMs: TREASURY_TTL_MS }),
       })
-      .pipe(toList<LookupItem>());
+      .pipe(
+        toList<Partial<TreasuryLookupItem>>(),
+        map((rows) => rows.map(normalizeTreasuryLookup)),
+      );
   }
 
   getById(id: number): Observable<Treasury> {

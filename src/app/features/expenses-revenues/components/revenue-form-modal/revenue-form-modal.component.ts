@@ -13,7 +13,10 @@ import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 
 import { ModalComponent } from '../../../../shared/components/modal/modal.component';
 import { FormErrorComponent } from '../../../../shared/components/form-error/form-error.component';
-import { SearchableSelectComponent } from '../../../../shared/components/searchable-select/searchable-select.component';
+import {
+  SearchableSelectComponent,
+  SearchableSelectOption,
+} from '../../../../shared/components/searchable-select/searchable-select.component';
 import {
   FormMode,
   formModeSubmitLabel,
@@ -57,9 +60,7 @@ export class RevenueFormModalComponent {
   readonly open = input.required<boolean>();
   readonly mode = input.required<FormMode>();
   readonly revenue = input<RevenueDto | null>(null);
-  readonly treasuries = input.required<
-    { value: number | string; label: string }[]
-  >();
+  readonly treasuries = input.required<SearchableSelectOption[]>();
   readonly representatives = input.required<
     { value: number | string; label: string }[]
   >();

@@ -103,7 +103,10 @@
         @case ('items') {
           <div class="row g-3">
             <div class="col-12 col-md-6">
-              <label class="form-label">المورد <span class="dcm-optional">(اختياري)</span></label>
+              <label class="form-label">
+                المورد
+                <span class="dcm-optional">{{ supplierLockedByInvoice() ? '(من فاتورة المورد)' : '(اختياري)' }}</span>
+              </label>
               <app-searchable-select
                 formControlName="supplierId"
                 [options]="supplierOptions()"
@@ -113,11 +116,52 @@
             </div>
 
             <div class="col-12">
+              @if (invoiceCard(); as inv) {
+                <div class="dcm-invoice-card">
+                  <div class="dcm-invoice-head">
+                    <div>
+                      <div class="dcm-invoice-title">
+                        فاتورة المورد
+                        @if (inv.invoiceNumber) {
+                          <span class="dcm-invoice-num" dir="ltr">{{ inv.invoiceNumber }}</span>
+                        }
+                      </div>
+                      <div class="dcm-invoice-status">
+                        @if (inv.pending) {
+                          {{ isEditMode() ? 'سيتم تحديث الفاتورة مع حفظ العقد' : 'ستُحفظ مع العقد في نفس العملية' }}
+                        } @else {
+                          مرتبطة بالعقد — لن تتغير ما لم تعدّلها
+                        }
+                      </div>
+                    </div>
+                    <div class="d-flex gap-1">
+                      <button type="button" class="btn btn-sm btn-supplier-invoice" (click)="openInvoiceModal()">تعديل الفاتورة</button>
+                      @if (inv.pending) {
+                        <button type="button" class="btn btn-sm btn-outline-danger" (click)="discardInvoiceDraft()">
+                          {{ isEditMode() ? 'تجاهل التعديل' : 'إزالة' }}
+                        </button>
+                      }
+                    </div>
+                  </div>
+                  <div class="dcm-invoice-grid">
+                    <div><span>المورد</span><strong>{{ inv.supplier }}</strong></div>
+                    <div><span>الإجمالي</span><strong>{{ inv.total | currencyAr: true }}</strong></div>
+                    <div><span>المدفوع</span><strong>{{ inv.paid | currencyAr: true }}</strong></div>
+                    <div><span>الباقي للمورد</span><strong>{{ inv.remaining | currencyAr: true }}</strong></div>
+                    @if (inv.treasury) {
+                      <div><span>خزنة الدفع</span><strong>{{ inv.treasury }}</strong></div>
+                    }
+                  </div>
+                </div>
+              }
+
               <div class="d-flex align-items-center justify-content-between mb-2 flex-wrap gap-2">
                 <label class="form-label mb-0 fw-600">الأصناف <span class="text-danger">*</span></label>
-                <button type="button" class="btn btn-sm btn-supplier-invoice" (click)="openInvoiceModal()">
-                  + فاتورة من المورد
-                </button>
+                @if (!invoiceCard()) {
+                  <button type="button" class="btn btn-sm btn-supplier-invoice" (click)="openInvoiceModal()">
+                    + فاتورة من المورد
+                  </button>
+                }
               </div>
 
               <div formArrayName="items">
@@ -357,6 +401,28 @@
             </div>
           </div>
 
+          @if (invoiceCard(); as inv) {
+            <div class="dcm-summary mt-3">
+              <div class="dcm-summary-title">
+                فاتورة المورد
+                @if (inv.invoiceNumber) { <span dir="ltr">{{ inv.invoiceNumber }}</span> }
+              </div>
+              <div class="dcm-summary-grid">
+                <div class="dcm-summary-row"><span>المورد</span><span>{{ inv.supplier }}</span></div>
+                <div class="dcm-summary-row"><span>إجمالي الفاتورة</span><span>{{ inv.total | currencyAr: true }}</span></div>
+                <div class="dcm-summary-row"><span>المدفوع للمورد</span><span>{{ inv.paid | currencyAr: true }}</span></div>
+                @if (inv.treasury) {
+                  <div class="dcm-summary-row"><span>خزنة الدفع</span><span>{{ inv.treasury }}</span></div>
+                }
+                <div class="dcm-summary-row"><span>الباقي للمورد</span><span class="fw-600">{{ inv.remaining | currencyAr: true }}</span></div>
+                <div class="dcm-summary-row">
+                  <span>الحالة</span>
+                  <span>{{ inv.pending ? 'تُحفظ مع العقد في عملية واحدة' : 'بدون تغيير' }}</span>
+                </div>
+              </div>
+            </div>
+          }
+
           <div class="tw my-3">
             <table>
               <thead>
@@ -480,9 +546,11 @@
   />
 }
 
-<app-supplier-invoice-quick-add-modal
+<app-supplier-invoice-draft-modal
   [open]="invoiceModalOpen()"
+  [draft]="invoiceSeed()"
   [supplierId]="form.controls.supplierId.value"
+  [defaultDate]="form.controls.dateOfSale.value"
   (closed)="closeInvoiceModal()"
-  (created)="onInvoiceCreated($event)"
+  (confirmed)="onInvoiceConfirmed($event)"
 />

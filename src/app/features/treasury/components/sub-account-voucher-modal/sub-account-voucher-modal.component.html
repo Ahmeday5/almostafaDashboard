@@ -17,7 +17,7 @@
         >
           <option [value]="0" disabled>— اختر خزينة —</option>
           @for (t of treasuries(); track t.id) {
-            <option [value]="t.id">{{ t.name }}</option>
+            <option [value]="t.id">{{ t | treasuryLabel }}</option>
           }
         </select>
         <app-form-error [control]="form.controls.treasuryId" label="الخزينة" />

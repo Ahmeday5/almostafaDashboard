@@ -7,6 +7,7 @@ import {
   input,
   output,
   signal,
+  untracked,
 } from '@angular/core';
 import {
   FormArray,
@@ -38,17 +39,14 @@ import {
   roundMoney,
   roundQuantity,
 } from '../../../../shared/utils/decimal.util';
-import { ApiError } from '../../../../core/models/api-response.model';
 import { ToastService } from '../../../../core/services/toast.service';
 import { LookupItem } from '../../../../core/models/lookup.model';
 
-import { InvoicesService } from '../../../invoices/services/invoices.service';
 import { SuppliersService } from '../../../suppliers/services/suppliers.service';
 import { TreasuryService } from '../../../treasury/services/treasury.service';
-import {
-  CreateDirectPurchaseInvoicePayload,
-  PurchaseInvoice,
-} from '../../../invoices/models/invoice.model';
+import { TreasuryLookupItem } from '../../../treasury/models/treasury-lookup.model';
+import { toTreasuryOption } from '../../../treasury/utils/treasury-lookup.util';
+import { SupplierInvoiceDraft } from '../../../contracts/models/contract.model';
 
 interface LineFormShape {
   productName: FormControl<string>;
@@ -58,22 +56,19 @@ interface LineFormShape {
 }
 
 /**
- * Quick "add supplier invoice" surface embedded inside the direct-contract
- * modal — wraps `POST /dashboard/supplier-purchase-invoices/direct`, the
- * free-text sibling of the regular (warehouse-linked) purchase invoice.
+ * Supplier-invoice editor embedded in the direct-contract wizard.
  *
- * Deliberately mirrors the direct *contract*'s own item shape (free-text
- * `productName`, no `productId`/`warehouseId`) rather than the full
- * invoice-new page: a direct contract never touches the product catalog or
- * inventory, so the invoice recorded behind it shouldn't either. No
- * draft/confirm step exists for this endpoint — every direct invoice is
- * final on save.
+ * It persists NOTHING: on confirm it emits a {@link SupplierInvoiceDraft} that
+ * the wizard sends inside the contract request (`supplierInvoice`), so the
+ * backend saves the contract and its invoice in one transaction. This is what
+ * prevents the orphan invoice the old two-request flow left behind when the
+ * contract failed or was cancelled.
  *
- * On success, emits the created invoice; the parent maps its lines into
- * the direct-contract's own item rows and pre-fills the supplier.
+ * Free-text lines only (no product/warehouse): a direct contract never touches
+ * the catalog or inventory. Re-opening with `[draft]` edits the pending invoice.
  */
 @Component({
-  selector: 'app-supplier-invoice-quick-add-modal',
+  selector: 'app-supplier-invoice-draft-modal',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
@@ -83,28 +78,31 @@ interface LineFormShape {
     SearchableSelectComponent,
     PreciseCurrencyArPipe,
   ],
-  templateUrl: './supplier-invoice-quick-add-modal.component.html',
-  styleUrl: './supplier-invoice-quick-add-modal.component.scss',
+  templateUrl: './supplier-invoice-draft-modal.component.html',
+  styleUrl: './supplier-invoice-draft-modal.component.scss',
 })
-export class SupplierInvoiceQuickAddModalComponent {
+export class SupplierInvoiceDraftModalComponent {
   // ── inputs / outputs ──
   readonly open = input.required<boolean>();
-  /** Pre-selects the supplier when the caller already knows it. */
+  /** Invoice being edited; `null` starts a blank one. */
+  readonly draft = input<SupplierInvoiceDraft | null>(null);
+  /** Pre-selects the supplier of a blank invoice. */
   readonly supplierId = input<number | null>(null);
+  /** Default invoice date (`yyyy-MM-dd`) of a blank invoice — the contract's sale date. */
+  readonly defaultDate = input<string | null>(null);
 
   readonly closed = output<void>();
-  readonly created = output<PurchaseInvoice>();
+  readonly confirmed = output<SupplierInvoiceDraft>();
 
   // ── deps ──
   private readonly fb = inject(FormBuilder);
-  private readonly svc = inject(InvoicesService);
   private readonly suppliersService = inject(SuppliersService);
   private readonly treasuryService = inject(TreasuryService);
   private readonly toast = inject(ToastService);
 
   // ── lookups ──
   protected readonly suppliers = signal<LookupItem[]>([]);
-  protected readonly treasuries = signal<LookupItem[]>([]);
+  protected readonly treasuries = signal<TreasuryLookupItem[]>([]);
   protected readonly loadingRefs = signal(false);
   private lookupsLoaded = false;
 
@@ -112,21 +110,18 @@ export class SupplierInvoiceQuickAddModalComponent {
     this.suppliers().map((s) => ({ value: s.id, label: s.name })),
   );
   protected readonly treasuryOptions = computed<SearchableSelectOption[]>(() =>
-    this.treasuries().map((t) => ({ value: t.id, label: t.name })),
+    this.treasuries().map(toTreasuryOption),
   );
 
   protected readonly quantityStep = QUANTITY_STEP;
   protected readonly moneyStep = MONEY_STEP;
-
-  // ── submit state ──
-  protected readonly submitting = signal(false);
-  protected readonly serverError = signal<string | null>(null);
+  protected readonly isEdit = computed(() => this.draft() !== null);
 
   // ── form ──
   protected readonly form = this.fb.nonNullable.group({
     supplierId: this.fb.control<number | null>(null, [Validators.required]),
     treasuryId: this.fb.control<number | null>(null),
-    invoiceDate: [this.todayISO(), [Validators.required]],
+    invoiceDate: [todayIso(), [Validators.required]],
     paidAmount: [0, [Validators.required, Validators.min(0), maxDecimalsValidator(MONEY_DECIMALS)]],
     notes: [''],
     items: this.fb.array<FormGroup<LineFormShape>>([this.createItemGroup()]),
@@ -137,11 +132,8 @@ export class SupplierInvoiceQuickAddModalComponent {
   }
 
   /**
-   * Bumps on every line-field change and on `paidAmount` changes (wired in
-   * the constructor). The summary computeds below read plain `FormArray`/
-   * `FormControl` values — invisible to signal dependency tracking on their
-   * own — so each one calls `this.linesTick()` first purely to register a
-   * tracked dependency that forces a recompute.
+   * Bumps on every line / paid-amount change. The summary computeds read plain
+   * form values — invisible to signal tracking — so each reads this first.
    */
   private readonly linesTick = signal(0);
 
@@ -170,24 +162,26 @@ export class SupplierInvoiceQuickAddModalComponent {
     roundMoney(Math.max(0, this.subtotal() - this.discountAmount())),
   );
 
-  protected readonly remaining = computed(() => {
+  protected readonly paidAmount = computed(() => {
     this.linesTick();
-    return roundMoney(
-      Math.max(0, this.grandTotal() - (parseDecimal(this.form.controls.paidAmount.value) ?? 0)),
-    );
+    return roundMoney(parseDecimal(this.form.controls.paidAmount.value) ?? 0);
   });
 
-  protected readonly canSubmit = computed(() => this.form.valid && this.items.length > 0);
+  protected readonly remaining = computed(() =>
+    roundMoney(Math.max(0, this.grandTotal() - this.paidAmount())),
+  );
+
+  protected readonly paidExceedsTotal = computed(() => this.paidAmount() > this.grandTotal());
+  protected readonly treasuryRequired = computed(() => this.paidAmount() > 0);
 
   constructor() {
-    effect(
-      () => {
-        if (!this.open()) return;
-        this.resetForNewOpen();
+    effect(() => {
+      if (!this.open()) return;
+      untracked(() => {
+        this.seedForm(this.draft());
         if (!this.lookupsLoaded) this.loadLookups();
-      },
-      { allowSignalWrites: true },
-    );
+      });
+    });
 
     this.form.controls.paidAmount.valueChanges.subscribe(() =>
       this.linesTick.update((v) => v + 1),
@@ -202,24 +196,13 @@ export class SupplierInvoiceQuickAddModalComponent {
 
     forkJoin({
       suppliers: this.suppliersService.lookup().pipe(catchError(() => of([] as LookupItem[]))),
-      treasuries: this.treasuryService.lookup().pipe(catchError(() => of([] as LookupItem[]))),
+      treasuries: this.treasuryService.lookup().pipe(catchError(() => of([] as TreasuryLookupItem[]))),
     })
       .pipe(finalize(() => this.loadingRefs.set(false)))
-      .subscribe({
-        next: (res) => {
-          this.suppliers.set(res.suppliers);
-          this.treasuries.set(res.treasuries);
-          this.applyPendingSupplier();
-        },
-        error: () => this.toast.error('حدث خطأ أثناء تحميل بيانات الفاتورة'),
+      .subscribe((res) => {
+        this.suppliers.set(res.suppliers);
+        this.treasuries.set(res.treasuries);
       });
-  }
-
-  private applyPendingSupplier(): void {
-    const id = this.supplierId();
-    if (id && !this.form.controls.supplierId.value) {
-      this.form.controls.supplierId.setValue(id);
-    }
   }
 
   // ─────────── line management ───────────
@@ -261,7 +244,7 @@ export class SupplierInvoiceQuickAddModalComponent {
     const ctrl = this.items.at(idx);
     ctrl.get(field)?.setValue(num);
 
-    // A line's discount can never exceed its own gross (quantity*unitPrice).
+    // A line's discount can never exceed its own gross (quantity × unitPrice).
     const { quantity, unitPrice, discountAmount } = ctrl.getRawValue();
     const maxDiscount = roundMoney((parseDecimal(quantity) ?? 0) * (parseDecimal(unitPrice) ?? 0));
     const clamped = Math.min(Math.max(parseDecimal(discountAmount) ?? 0, 0), maxDiscount);
@@ -277,90 +260,70 @@ export class SupplierInvoiceQuickAddModalComponent {
     return lineNet(quantity, unitPrice, discountAmount);
   }
 
-  // ─────────── submit ───────────
+  // ─────────── confirm ───────────
 
-  protected isInvalid(field: 'supplierId'): boolean {
-    const ctrl = this.form.controls[field];
-    return ctrl.invalid && (ctrl.dirty || ctrl.touched);
-  }
-
-  protected submit(): void {
-    if (this.submitting()) return;
-    if (!this.canSubmit()) {
+  protected confirm(): void {
+    if (this.form.invalid) {
       this.form.markAllAsTouched();
       this.toast.warning('أكمل بيانات الفاتورة الناقصة');
       return;
     }
+    if (this.paidExceedsTotal()) {
+      this.toast.warning('المبلغ المدفوع لا يمكن أن يتجاوز إجمالي الفاتورة');
+      return;
+    }
 
     const raw = this.form.getRawValue();
-    const paidAmount = roundMoney(parseDecimal(raw.paidAmount) ?? 0);
-
+    const paidAmount = this.paidAmount();
     if (paidAmount > 0 && !raw.treasuryId) {
+      this.form.controls.treasuryId.markAsTouched();
       this.toast.warning('اختر الخزنة عند تسجيل مبلغ مدفوع');
       return;
     }
 
-    const payload: CreateDirectPurchaseInvoicePayload = {
+    this.confirmed.emit({
       supplierId: Number(raw.supplierId),
-      invoiceDate: this.toIso(raw.invoiceDate),
+      invoiceDate: raw.invoiceDate,
       paidAmount,
-      treasuryId: raw.treasuryId ? Number(raw.treasuryId) : null,
-      notes: (raw.notes ?? '').trim() || null,
+      treasuryId: paidAmount > 0 ? Number(raw.treasuryId) : null,
+      notes: raw.notes.trim() || null,
       items: raw.items.map((line) => ({
         productName: String(line.productName ?? '').trim(),
         quantity: roundQuantity(parseDecimal(line.quantity) ?? 0),
         unitPrice: roundMoney(parseDecimal(line.unitPrice) ?? 0),
         discountAmount: roundMoney(parseDecimal(line.discountAmount) ?? 0),
       })),
-    };
-
-    this.serverError.set(null);
-    this.submitting.set(true);
-
-    this.svc
-      .createDirect(payload)
-      .pipe(finalize(() => this.submitting.set(false)))
-      .subscribe({
-        next: (invoice) => {
-          this.toast.success(`تم إنشاء فاتورة المشتريات ${invoice.invoiceNumber} بنجاح`);
-          this.created.emit(invoice);
-        },
-        error: (err: ApiError) => {
-          this.serverError.set(err.message || 'تعذّر حفظ فاتورة المشتريات');
-        },
-      });
+    });
   }
 
   protected close(): void {
-    if (this.submitting()) return;
     this.closed.emit();
   }
 
   // ─────────── internals ───────────
 
-  private resetForNewOpen(): void {
-    this.serverError.set(null);
-    this.submitting.set(false);
-    while (this.items.length > 1) this.items.removeAt(1);
-    this.items.at(0)?.reset({ productName: '', quantity: 1, unitPrice: 0, discountAmount: 0 });
+  /** Rebuilds the form from `draft` (or blank). Lines are added after `reset`, which would wipe them. */
+  private seedForm(draft: SupplierInvoiceDraft | null): void {
+    this.items.clear();
     this.form.reset({
-      supplierId: null,
-      treasuryId: null,
-      invoiceDate: this.todayISO(),
-      paidAmount: 0,
-      notes: '',
+      supplierId: draft?.supplierId ?? this.supplierId() ?? null,
+      treasuryId: draft?.treasuryId ?? null,
+      invoiceDate: draft?.invoiceDate || this.defaultDate() || todayIso(),
+      paidAmount: draft?.paidAmount ?? 0,
+      notes: draft?.notes ?? '',
     });
+
+    const lines = draft?.items.length ? draft.items : [null];
+    for (const line of lines) {
+      const group = this.createItemGroup();
+      if (line) group.patchValue(line);
+      this.items.push(group);
+    }
     this.linesTick.update((v) => v + 1);
-    this.applyPendingSupplier();
   }
+}
 
-  private todayISO(): string {
-    return new Date().toISOString().slice(0, 10);
-  }
-
-  private toIso(value: string): string {
-    if (!value) return new Date().toISOString();
-    const d = new Date(`${value}T12:00:00`);
-    return Number.isNaN(d.getTime()) ? new Date().toISOString() : d.toISOString();
-  }
+function todayIso(): string {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }

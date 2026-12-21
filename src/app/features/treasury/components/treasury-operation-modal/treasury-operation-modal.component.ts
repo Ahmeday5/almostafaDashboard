@@ -25,6 +25,8 @@ import { TreasuryOperation } from '../../models/treasury.model';
 import { TreasuryService } from '../../services/treasury.service';
 import { operationMutationError } from '../../constants/operation-party-labels';
 import { cairoIsoDate } from '../../../../shared/utils/date-iso.util';
+import { toTreasuryOption } from '../../utils/treasury-lookup.util';
+import { TreasuryLookupItem } from '../../models/treasury-lookup.model';
 
 /**
  * Edits a treasury operation's amount, date, notes and treasury. The party is
@@ -58,9 +60,9 @@ export class TreasuryOperationModalComponent {
   private readonly toast = inject(ToastService);
 
   protected readonly submitting = signal(false);
-  private readonly treasuries = signal<{ id: number; name: string }[]>([]);
+  private readonly treasuries = signal<TreasuryLookupItem[]>([]);
   protected readonly treasuryOptions = computed<SearchableSelectOption[]>(() =>
-    this.treasuries().map((t) => ({ value: t.id, label: t.name })),
+    this.treasuries().map(toTreasuryOption),
   );
   protected readonly serverError = signal<string | null>(null);
 

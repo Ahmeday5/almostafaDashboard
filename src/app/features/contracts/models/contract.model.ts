@@ -173,17 +173,70 @@ export interface CreatedContract {
 //  POST /dashboard/contracts/direct — free-text items, no warehouse.
 // ─────────────────────────────────────────────────────────────────
 
+/** One line of the supplier invoice embedded in a direct contract. */
+export interface DirectContractInvoiceLine {
+  productName: string;
+  quantity: number;
+  unitPrice: number;
+  /** Flat amount for the whole line, between 0 and quantity × unitPrice. */
+  discountAmount: number;
+}
+
+/**
+ * Supplier purchase invoice embedded in a direct contract
+ * (`supplierInvoice` on `POST /contracts/direct` and `PUT /contracts/direct/{id}`).
+ *
+ * The backend saves the contract and its invoice in one transaction: both are
+ * saved or neither is. On edit it updates the SAME linked invoice in place,
+ * and omitting the object leaves any linked invoice untouched.
+ */
+export interface DirectContractSupplierInvoice {
+  supplierId: number;
+  /** `yyyy-MM-dd` or ISO. Omitted → the server uses the contract's `dateOfSale`. */
+  invoiceDate?: string;
+  /** `>= 0` and `<=` the invoice net total. */
+  paidAmount: number;
+  /** Required whenever `paidAmount > 0`. */
+  treasuryId: number | null;
+  notes: string | null;
+  /** Omitted/empty → the server builds the lines from the contract `items`. */
+  items?: DirectContractInvoiceLine[];
+}
+
+/**
+ * The invoice as edited in the direct-contract wizard before submit — always
+ * carries its own date (`yyyy-MM-dd`) and lines, which also drive the
+ * contract's item rows so both stay identical.
+ */
+export interface SupplierInvoiceDraft extends DirectContractSupplierInvoice {
+  invoiceDate: string;
+  items: DirectContractInvoiceLine[];
+}
+
+/** The invoice linked to a direct contract, as returned by create/edit/details. */
+export interface LinkedSupplierInvoice {
+  id: number;
+  invoiceNumber: string;
+  supplierId: number;
+  paidAmount: number;
+  treasuryId: number | null;
+  totalAmount: number;
+}
+
 export interface DirectContractFormState extends ContractTermsForm {
   clientId: number;
   items: DirectContractItem[];
   supplierId?: number | null;
+  /** Omitted → no invoice is created (create) / the linked one is kept (edit). */
+  supplierInvoice?: DirectContractSupplierInvoice | null;
 }
 
 export interface CreateDirectContractPayload extends ContractTermsPayload {
   clientId: number;
   items: DirectContractItem[];
-  /** Omitted when no supplier is attached. */
+  /** Omitted when no supplier is attached. Must equal `supplierInvoice.supplierId`. */
   supplierId?: number;
+  supplierInvoice?: DirectContractSupplierInvoice;
 }
 
 export function buildDirectContractPayload(form: DirectContractFormState): CreateDirectContractPayload {
@@ -196,12 +249,47 @@ export function buildDirectContractPayload(form: DirectContractFormState): Creat
     })),
     ...buildContractTerms(form),
   };
-  if (form.supplierId && form.supplierId > 0) payload.supplierId = form.supplierId;
+
+  const invoice = form.supplierInvoice;
+  // The backend rejects a contract supplier that differs from the invoice's,
+  // so the invoice is the single source of truth whenever it is sent.
+  const supplierId = invoice?.supplierId ?? form.supplierId;
+  if (supplierId && supplierId > 0) payload.supplierId = supplierId;
+  if (invoice) payload.supplierInvoice = buildSupplierInvoice(invoice);
   return payload;
+}
+
+function buildSupplierInvoice(invoice: DirectContractSupplierInvoice): DirectContractSupplierInvoice {
+  const result: DirectContractSupplierInvoice = {
+    supplierId: invoice.supplierId,
+    paidAmount: invoice.paidAmount,
+    treasuryId: invoice.paidAmount > 0 ? invoice.treasuryId : null,
+    notes: invoice.notes?.trim() || null,
+  };
+  if (invoice.invoiceDate) result.invoiceDate = invoice.invoiceDate;
+  if (invoice.items?.length) {
+    result.items = invoice.items.map((line) => ({
+      productName: line.productName.trim(),
+      quantity: line.quantity,
+      unitPrice: line.unitPrice,
+      discountAmount: line.discountAmount,
+    }));
+  }
+  return result;
+}
+
+/** Net total of an embedded invoice: Σ(quantity × unitPrice − discountAmount). */
+export function supplierInvoiceNetTotal(lines: readonly DirectContractInvoiceLine[]): number {
+  const total = lines.reduce(
+    (sum, l) => sum + Math.max(0, l.quantity * l.unitPrice - l.discountAmount),
+    0,
+  );
+  return Math.round(total * 100) / 100;
 }
 
 export interface CreatedDirectContract extends CreatedContract {
   supplierId: number | null;
+  supplierInvoice?: LinkedSupplierInvoice | null;
 }
 
 // ─────────────────────────────────────────────────────────────────

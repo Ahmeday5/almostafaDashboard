@@ -1,10 +1,14 @@
-import { Injectable } from '@angular/core';
+import { Injectable, inject } from '@angular/core';
 import { Observable, of } from 'rxjs';
-import { delay } from 'rxjs/operators';
-import { LateCustomer, MessageLogEntry, MessageTemplate, WhatsAppMessage } from '../models/notification.model';
+import { delay, map } from 'rxjs/operators';
+import { asPaged, fetchAllPages } from '../../../core/utils/api-list.util';
+import { CustomersService } from '../../customers/services/customers.service';
+import { DashboardClient } from '../../customers/models/dashboard-client.model';
+import { LateCustomer, MessageTemplate, WhatsAppMessage } from '../models/notification.model';
 
 @Injectable({ providedIn: 'root' })
 export class NotificationsService {
+  private readonly customers = inject(CustomersService);
 
   getAll(): Observable<WhatsAppMessage[]> {
     return of([...MOCK_MESSAGES]).pipe(delay(200));
@@ -14,12 +18,30 @@ export class NotificationsService {
     return of([...MOCK_TEMPLATES]).pipe(delay(100));
   }
 
+  /** Every client with overdue installments, longest delay first (then highest amount). */
   getLateCustomers(): Observable<LateCustomer[]> {
-    return of(MOCK_LATE_CUSTOMERS.map(c => ({ ...c }))).pipe(delay(200));
-  }
-
-  getMessageLog(): Observable<MessageLogEntry[]> {
-    return of([...MOCK_LOG]).pipe(delay(150));
+    return fetchAllPages<DashboardClient>((pageIndex, pageSize) =>
+      this.customers
+        .refreshDashboard({ pageIndex, pageSize, onlyOverdue: true, includeCashOnly: true })
+        .pipe(map((res) => asPaged<DashboardClient>(res?.clients))),
+    ).pipe(
+      map((clients) =>
+        clients
+          .filter((c) => c.overdueInstallmentsAmount > 0 || c.overdueInstallmentsCount > 0)
+          .map((c) => ({
+            id: c.id,
+            customerName: c.fullName,
+            phone: c.phoneNumber,
+            amount: c.overdueInstallmentsAmount,
+            overdueCount: c.overdueInstallmentsCount,
+            delayDays: Math.max(0, Number(c.maxDelayDays ?? 0)),
+            oldestDueDate: c.oldestOverdueDueDate ?? null,
+            selected: true,
+            sent: false,
+          }))
+          .sort((a, b) => b.delayDays - a.delayDays || b.amount - a.amount),
+      ),
+    );
   }
 
   sendOne(id: string): Observable<WhatsAppMessage> {
@@ -35,10 +57,6 @@ export class NotificationsService {
       m.status !== 'sent' ? { ...m, status: 'sent' as const, sentAt: new Date().toISOString() } : m
     );
     return of([...MOCK_MESSAGES]).pipe(delay(800));
-  }
-
-  sendBulk(customerIds: string[]): Observable<void> {
-    return of(undefined).pipe(delay(600));
   }
 
   toggleTemplate(id: string): Observable<void> {
@@ -75,20 +93,4 @@ let MOCK_TEMPLATES: MessageTemplate[] = [
     title: 'المصطفى ✅',
     body: 'شكراً {اسم_العميل}! تم استلام دفعتكم {مبلغ_المدفوع} ج.م بتاريخ {تاريخ_الدفع}. المتبقي على عقدكم: {الباقي} ج.م. نقدر ثقتكم بنا.',
   },
-];
-
-const MOCK_LATE_CUSTOMERS: LateCustomer[] = [
-  { id: '1', customerName: 'خالد العمري',   phone: '0501234567', amount: 800,  delayDays: 2, selected: true  },
-  { id: '2', customerName: 'سارة الغامدي',  phone: '0557891234', amount: 450,  delayDays: 5, selected: true  },
-  { id: '3', customerName: 'نورة السعيد',   phone: '0509871234', amount: 350,  delayDays: 1, selected: false },
-  { id: '4', customerName: 'أحمد القحطاني', phone: '0544321098', amount: 600,  delayDays: 3, selected: true  },
-  { id: '5', customerName: 'فهد الشمري',    phone: '0533210987', amount: 9200, delayDays: 7, selected: false },
-];
-
-const MOCK_LOG: MessageLogEntry[] = [
-  { id: '1', customerName: 'خالد العمري',    type: 'تذكير قسط',       time: '9:00 ص',  status: 'sent'   },
-  { id: '2', customerName: 'سارة الغامدي',   type: 'تنبيه تأخر',      time: '9:01 ص',  status: 'sent'   },
-  { id: '3', customerName: 'فيصل الدوسري',   type: 'إيصال دفعة 600 ج.م', time: '10:30 ص', status: 'sent'   },
-  { id: '4', customerName: 'أحمد القحطاني', type: 'تذكير قسط قادم',   time: '11:00 ص', status: 'sent'   },
-  { id: '5', customerName: 'نورة السعيد',    type: 'رقم غير صحيح',    time: '11:05 ص', status: 'failed' },
 ];

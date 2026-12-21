@@ -9,7 +9,10 @@ import {
 import { FormsModule } from '@angular/forms';
 
 import { PaginationComponent } from '../../../../shared/components/pagination/pagination.component';
-import { SearchableSelectComponent } from '../../../../shared/components/searchable-select/searchable-select.component';
+import {
+  SearchableSelectComponent,
+  SearchableSelectOption,
+} from '../../../../shared/components/searchable-select/searchable-select.component';
 import { CurrencyArPipe } from '../../../../shared/pipes/currency-ar.pipe';
 import { DateArPipe } from '../../../../shared/pipes/date-ar.pipe';
 import { HasPermissionDirective } from '../../../../shared/directives/has-permission.directive';
@@ -29,6 +32,7 @@ import { ExpenseDto } from '../../models/expense.model';
 import { RevenueDto } from '../../models/revenue.model';
 import { ExpenseFormModalComponent } from '../../components/expense-form-modal/expense-form-modal.component';
 import { RevenueFormModalComponent } from '../../components/revenue-form-modal/revenue-form-modal.component';
+import { toTreasuryOption } from '../../../treasury/utils/treasury-lookup.util';
 
 const DEFAULT_PAGE_SIZE = 10;
 const REFETCH_DEBOUNCE_MS = 250;
@@ -67,9 +71,7 @@ export class ExpensesRevenuesHomeComponent {
   protected readonly activeTab = signal<Tab>('expenses');
 
   // ── shared treasury / representative lookups ──
-  protected readonly treasuryOptions = signal<
-    { value: number | string; label: string }[]
-  >([]);
+  protected readonly treasuryOptions = signal<SearchableSelectOption[]>([]);
   protected readonly representativeOptions = signal<
     { value: number | string; label: string }[]
   >([]);
@@ -164,7 +166,7 @@ export class ExpensesRevenuesHomeComponent {
 
     this.treasuryService.lookup().subscribe({
       next: (items) =>
-        this.treasuryOptions.set(items.map((t) => ({ value: t.id, label: t.name }))),
+        this.treasuryOptions.set(items.map(toTreasuryOption)),
       error: () => {},
     });
 

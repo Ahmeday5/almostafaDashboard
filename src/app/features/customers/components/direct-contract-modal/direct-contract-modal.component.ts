@@ -23,7 +23,7 @@ import { catchError, finalize } from 'rxjs/operators';
 
 import { ModalComponent } from '../../../../shared/components/modal/modal.component';
 import { ContractPrintModalComponent } from '../../../contracts/components/contract-print-modal/contract-print-modal.component';
-import { SupplierInvoiceQuickAddModalComponent } from '../supplier-invoice-quick-add-modal/supplier-invoice-quick-add-modal.component';
+import { SupplierInvoiceDraftModalComponent } from '../supplier-invoice-draft-modal/supplier-invoice-draft-modal.component';
 import { FormErrorComponent } from '../../../../shared/components/form-error/form-error.component';
 import {
   SearchableSelectComponent,
@@ -41,12 +41,17 @@ import { CustomersService } from '../../services/customers.service';
 import { TreasuryService } from '../../../treasury/services/treasury.service';
 import { RepsService } from '../../../reps/services/reps.service';
 import { SuppliersService } from '../../../suppliers/services/suppliers.service';
+import { TreasuryLookupItem } from '../../../treasury/models/treasury-lookup.model';
+import { toTreasuryOption } from '../../../treasury/utils/treasury-lookup.util';
 
 import {
   ContractPaymentFrequency,
   CreatedDirectContract,
   DirectContractFormState,
   DirectContractItem,
+  LinkedSupplierInvoice,
+  SupplierInvoiceDraft,
+  supplierInvoiceNetTotal,
 } from '../../../contracts/models/contract.model';
 import {
   PaymentType,
@@ -63,7 +68,6 @@ import {
   repDefaultCommission,
 } from '../../../contracts/utils/contract-terms.util';
 import { DashboardClient } from '../../models/dashboard-client.model';
-import { PurchaseInvoice } from '../../../invoices/models/invoice.model';
 
 type WizardStepKey = 'client' | 'items' | 'payment' | 'review';
 
@@ -109,8 +113,14 @@ const CONTROL_LABELS: Readonly<Record<string, string>> = {
  * العميل ← الأصناف ← الدفع/الأقساط ← مراجعة.
  *
  * Nothing is persisted between steps — the review step sends ONE
- * `POST /dashboard/contracts/direct` (or `PUT …/direct` when editing). A
- * server error is shown on the review step with every entered value intact.
+ * `POST /dashboard/contracts/direct` (or `PUT /dashboard/contracts/direct/{id}`).
+ * The supplier invoice is a local draft sent inside that same request
+ * (`supplierInvoice`), so the backend saves contract + invoice atomically and
+ * can never leave an orphan invoice behind. A server error is shown on the
+ * review step with every entered value intact.
+ *
+ * Edit mode: the linked invoice is only sent when the operator edits it;
+ * otherwise it is omitted and the backend leaves it unchanged.
  */
 @Component({
   selector: 'app-direct-contract-modal',
@@ -123,7 +133,7 @@ const CONTROL_LABELS: Readonly<Record<string, string>> = {
     SearchableSelectComponent,
     CurrencyArPipe,
     ContractPrintModalComponent,
-    SupplierInvoiceQuickAddModalComponent,
+    SupplierInvoiceDraftModalComponent,
     ContractTypeSelectorComponent,
   ],
   templateUrl: './direct-contract-modal.component.html',
@@ -172,12 +182,16 @@ export class DirectContractModalComponent {
   /** The supplier-invoice shortcut opens once, on the first visit to الأصناف. */
   private invoicePrompted = false;
 
-  // ── inline "add supplier invoice" modal ──
+  // ── supplier invoice (saved with the contract, same transaction) ──
   protected readonly invoiceModalOpen = signal(false);
+  /** Invoice to send with the contract; `null` = send none (edit: keep the linked one as-is). */
+  protected readonly invoiceDraft = signal<SupplierInvoiceDraft | null>(null);
+  /** Invoice already linked to the contract being edited. */
+  protected readonly linkedInvoice = signal<LinkedSupplierInvoice | null>(null);
 
   // ── lookup data ──
   protected readonly clients = signal<DashboardClient[]>([]);
-  protected readonly treasuries = signal<LookupItem[]>([]);
+  protected readonly treasuries = signal<TreasuryLookupItem[]>([]);
   protected readonly representatives = signal<LookupItem[]>([]);
   protected readonly suppliers = signal<LookupItem[]>([]);
 
@@ -192,7 +206,7 @@ export class DirectContractModalComponent {
     this.clients().map((c) => ({ value: c.id, label: c.fullName, hint: c.phoneNumber })),
   );
   protected readonly treasuryOptions = computed<SearchableSelectOption[]>(() =>
-    this.treasuries().map((t) => ({ value: t.id, label: t.name })),
+    this.treasuries().map(toTreasuryOption),
   );
   protected readonly representativeOptions = computed<SearchableSelectOption[]>(() =>
     this.representatives().map((r) => ({ value: r.id, label: r.name })),
@@ -299,6 +313,56 @@ export class DirectContractModalComponent {
     };
   });
 
+  /**
+   * What the invoice modal opens with: the pending draft, else (edit mode) the
+   * linked invoice re-expressed as a draft from the contract's current lines.
+   */
+  protected readonly invoiceSeed = computed<SupplierInvoiceDraft | null>(() => {
+    const draft = this.invoiceDraft();
+    if (draft) return draft;
+    const linked = this.linkedInvoice();
+    if (!linked) return null;
+    this.values();
+    return {
+      supplierId: linked.supplierId,
+      invoiceDate: this.form.controls.dateOfSale.value,
+      paidAmount: linked.paidAmount,
+      treasuryId: linked.treasuryId,
+      notes: null,
+      items: this.currentItems().map((it) => ({
+        productName: it.productName,
+        quantity: it.quantity,
+        unitPrice: it.purchasePrice,
+        discountAmount: 0,
+      })),
+    };
+  });
+
+  /** Invoice card shown on the items/review steps (pending draft wins over the linked one). */
+  protected readonly invoiceCard = computed(() => {
+    const draft = this.invoiceDraft();
+    const linked = this.linkedInvoice();
+    if (!draft && !linked) return null;
+    const total = draft ? supplierInvoiceNetTotal(draft.items) : linked!.totalAmount;
+    const paid = draft ? draft.paidAmount : linked!.paidAmount;
+    const supplierId = draft?.supplierId ?? linked!.supplierId;
+    const treasuryId = draft ? draft.treasuryId : linked!.treasuryId;
+    return {
+      invoiceNumber: linked?.invoiceNumber ?? null,
+      pending: draft !== null,
+      supplier: this.suppliers().find((x) => x.id === supplierId)?.name ?? `#${supplierId}`,
+      treasury: treasuryId ? (this.treasuries().find((x) => x.id === treasuryId)?.name ?? `#${treasuryId}`) : null,
+      total,
+      paid,
+      remaining: Math.max(0, Math.round((total - paid) * 100) / 100),
+    };
+  });
+
+  /** The contract's supplier follows its invoice — free to pick only when there is none. */
+  protected readonly supplierLockedByInvoice = computed(
+    () => this.invoiceDraft() !== null || this.linkedInvoice() !== null,
+  );
+
   constructor() {
     effect(() => {
       if (!this.open()) return;
@@ -325,12 +389,22 @@ export class DirectContractModalComponent {
     });
     this.form.valueChanges.subscribe(() => this.recalculateInstallment());
     this.syncInstallmentControlState(false);
+
+    effect(() => {
+      const ctrl = this.form.controls.supplierId;
+      if (this.supplierLockedByInvoice()) ctrl.disable({ emitEvent: false });
+      else ctrl.enable({ emitEvent: false });
+    });
   }
 
   // ── wizard navigation ──
 
   /** Validates the current step, then advances. */
   protected next(): void {
+    if (this.currentStep().key === 'items' && !this.hasAnyItem()) {
+      this.toast.error('أضف فاتورة المورد أولاً لتعبئة أصناف العقد.');
+      return;
+    }
     const invalid = this.firstInvalidInStep(this.currentStep());
     if (invalid) {
       this.markStepTouched(this.currentStep());
@@ -426,7 +500,7 @@ export class DirectContractModalComponent {
     return this.itemsArray.at(index)?.get(field) ?? null;
   }
 
-  // ── inline "add supplier invoice" ──
+  // ── supplier invoice draft ──
 
   protected openInvoiceModal(): void {
     this.invoiceModalOpen.set(true);
@@ -437,18 +511,19 @@ export class DirectContractModalComponent {
   }
 
   /**
-   * The invoice modal reports the newly created purchase invoice — replace
-   * the product rows with its line items, attach the supplier, and suggest a
-   * cash price from the invoice total.
+   * Keeps the confirmed invoice as a draft (nothing is saved yet) and mirrors
+   * its lines into the contract items, so the contract cost and the invoice
+   * always match. Attaches the supplier and suggests a cash price.
    */
-  protected onInvoiceCreated(invoice: PurchaseInvoice): void {
+  protected onInvoiceConfirmed(draft: SupplierInvoiceDraft): void {
     this.invoiceModalOpen.set(false);
+    this.invoiceDraft.set(draft);
 
-    while (this.itemsArray.length > 0) this.itemsArray.removeAt(0);
-    for (const line of invoice.items) {
+    this.itemsArray.clear();
+    for (const line of draft.items) {
       const group = this.createItemGroup();
       group.patchValue({
-        productName: line.productName?.trim() || '',
+        productName: line.productName,
         purchasePrice: line.unitPrice,
         quantity: line.quantity,
       });
@@ -457,11 +532,25 @@ export class DirectContractModalComponent {
     if (this.itemsArray.length === 0) this.addItem();
 
     this.form.patchValue({
-      supplierId: invoice.supplierId,
-      cashPrice: this.form.controls.cashPrice.value || invoice.totalAmount || null,
+      supplierId: draft.supplierId,
+      cashPrice: this.form.controls.cashPrice.value || supplierInvoiceNetTotal(draft.items) || null,
     });
 
-    this.toast.success(`تم إرفاق فاتورة المشتريات ${invoice.invoiceNumber} ببيانات العقد`);
+    this.toast.success('تم إرفاق فاتورة المورد — ستُحفظ مع العقد');
+  }
+
+  /**
+   * Drops the pending draft. On create the contract then has no invoice and
+   * no items; on edit the linked invoice is kept unchanged.
+   */
+  protected discardInvoiceDraft(): void {
+    if (!this.invoiceDraft()) return;
+    this.invoiceDraft.set(null);
+    if (!this.isEditMode()) {
+      this.itemsArray.clear();
+      this.addItem();
+      this.form.controls.supplierId.setValue(null);
+    }
   }
 
   // ── submit (review step only) ──
@@ -489,6 +578,12 @@ export class DirectContractModalComponent {
       this.toast.error('قيمة القسط المدخلة أكبر من إجمالي العقد المتوقع لعدد الأقساط المحدد.');
       return;
     }
+    const invoiceError = this.invoiceDraftError();
+    if (invoiceError) {
+      this.goToStep(WIZARD_STEPS.findIndex((s) => s.key === 'items'));
+      this.toast.error(invoiceError);
+      return;
+    }
 
     const payload = this.toFormState();
     this.serverError.set(null);
@@ -500,8 +595,8 @@ export class DirectContractModalComponent {
         .updateDirect(id, payload)
         .pipe(finalize(() => this.submitting.set(false)))
         .subscribe({
-          next: () => {
-            this.toast.success('تم تعديل العقد المباشر بنجاح');
+          next: (res) => {
+            this.toast.success(this.savedMessage('تم تعديل العقد المباشر بنجاح', res));
             this.resetForm();
             this.updated.emit();
           },
@@ -516,7 +611,7 @@ export class DirectContractModalComponent {
       .pipe(finalize(() => this.submitting.set(false)))
       .subscribe({
         next: (res) => {
-          this.toast.success('تم إنشاء العقد المباشر بنجاح');
+          this.toast.success(this.savedMessage('تم إنشاء العقد المباشر بنجاح', res));
           this.resetForm();
           this.pendingCreated = res;
           this.printContractId.set(res.id);
@@ -570,8 +665,45 @@ export class DirectContractModalComponent {
         ? readCommissionPercent(this.form.controls.representativeCommissionPercent)
         : null,
       supplierId: raw.supplierId ? Number(raw.supplierId) : null,
+      supplierInvoice: this.buildSupplierInvoice(raw.dateOfSale),
       notes: raw.notes?.trim() || undefined,
     };
+  }
+
+  /** The pending draft as a request object (omitted when there is none). */
+  private buildSupplierInvoice(dateOfSale: string): DirectContractFormState['supplierInvoice'] {
+    const draft = this.invoiceDraft();
+    if (!draft) return undefined;
+    return {
+      ...draft,
+      invoiceDate: dateInputToIso(draft.invoiceDate || dateOfSale),
+    };
+  }
+
+  /** Client-side mirror of the backend `supplierInvoice` rules. */
+  private invoiceDraftError(): string | null {
+    const draft = this.invoiceDraft();
+    if (!draft) return null;
+    if (!draft.supplierId) return 'اختر مورد فاتورة المشتريات.';
+    if (draft.paidAmount < 0) return 'المبلغ المدفوع للمورد لا يمكن أن يكون سالبًا.';
+    if (draft.paidAmount > supplierInvoiceNetTotal(draft.items)) {
+      return 'المبلغ المدفوع للمورد لا يمكن أن يتجاوز إجمالي الفاتورة.';
+    }
+    if (draft.paidAmount > 0 && !draft.treasuryId) return 'اختر الخزنة التي يُصرف منها المبلغ المدفوع للمورد.';
+    return null;
+  }
+
+  private savedMessage(base: string, res: CreatedDirectContract | null | undefined): string {
+    const number = res?.supplierInvoice?.invoiceNumber;
+    return number ? `${base} — فاتورة المورد ${number}` : base;
+  }
+
+  private currentItems(): DirectContractItem[] {
+    return (this.form.getRawValue().items as DirectContractItem[]).map((item) => ({
+      productName: String(item.productName ?? '').trim(),
+      purchasePrice: Number(item.purchasePrice ?? 0),
+      quantity: Number(item.quantity ?? 1),
+    }));
   }
 
   private onPaymentTypeChange(type: PaymentType): void {
@@ -607,7 +739,7 @@ export class DirectContractModalComponent {
 
     forkJoin({
       clients: this.customersService.listAllClients().pipe(catchError(() => of([] as DashboardClient[]))),
-      treasuries: this.treasuryService.lookup().pipe(catchError(() => of([] as LookupItem[]))),
+      treasuries: this.treasuryService.lookup().pipe(catchError(() => of([] as TreasuryLookupItem[]))),
       reps: this.repsService.lookup().pipe(catchError(() => of([] as LookupItem[]))),
       suppliers: this.suppliersService.lookup().pipe(catchError(() => of([] as LookupItem[]))),
     })
@@ -634,7 +766,9 @@ export class DirectContractModalComponent {
         const cash = paymentType === PaymentType.Cash;
 
         this.prefilling = true;
-        while (this.itemsArray.length > 0) this.itemsArray.removeAt(0);
+        this.invoiceDraft.set(null);
+        this.linkedInvoice.set(d.supplierInvoice ?? null);
+        this.itemsArray.clear();
         const sourceItems = d.items.length > 0 ? d.items : [{ productName: '', purchasePrice: 0, quantity: 1 }];
         sourceItems.forEach((item) => {
           const group = this.createItemGroup();
@@ -659,7 +793,7 @@ export class DirectContractModalComponent {
           treasuryId: Number(d.contract.treasuryId),
           representativeId: d.representative?.id ?? null,
           representativeCommissionPercent: d.contract.representativeCommissionPercent ?? null,
-          supplierId: d.supplier?.id ?? null,
+          supplierId: d.supplierInvoice?.supplierId ?? d.supplier?.id ?? null,
           notes: d.contract.notes || '',
           isCustomInstallmentAmount: Boolean((d.contract as { isCustomInstallmentAmount?: boolean }).isCustomInstallmentAmount),
         }, { emitEvent: false });
@@ -722,6 +856,8 @@ export class DirectContractModalComponent {
   }
 
   private resetForm(): void {
+    this.invoiceDraft.set(null);
+    this.linkedInvoice.set(null);
     while (this.itemsArray.length > 1) this.itemsArray.removeAt(1);
     this.form.reset({
       paymentType: PaymentType.Installment,

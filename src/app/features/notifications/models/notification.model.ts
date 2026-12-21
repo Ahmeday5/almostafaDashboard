@@ -19,19 +19,27 @@ export interface MessageTemplate {
   body: string;
 }
 
+/** A client with overdue installments — sourced from `GET /dashboard/clients?onlyOverdue=true`. */
 export interface LateCustomer {
-  id: string;
+  id: number;
   customerName: string;
   phone: string;
+  /** Sum of overdue installment amounts across all of the client's contracts. */
   amount: number;
+  overdueCount: number;
+  /** Days the oldest overdue installment is late (server-computed, as of today). */
   delayDays: number;
+  /** Due date of the oldest overdue installment (ISO), `null` when unknown. */
+  oldestDueDate: string | null;
   selected: boolean;
+  /** WhatsApp chat already opened for this client in the current session. */
+  sent: boolean;
 }
 
+/** Session-only record of chats opened from this screen (no server-side log in this API). */
 export interface MessageLogEntry {
-  id: string;
+  id: number;
   customerName: string;
   type: string;
   time: string;
-  status: 'sent' | 'failed';
 }

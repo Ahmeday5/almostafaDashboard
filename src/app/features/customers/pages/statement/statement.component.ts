@@ -91,11 +91,14 @@ import {
   paymentTypeBadge,
   paymentTypeLabel,
 } from '../../../contracts/constants/payment-type.const';
+import { TreasuryLookupItem } from '../../../treasury/models/treasury-lookup.model';
+import { TreasuryLabelPipe } from '../../../../shared/pipes/treasury-label.pipe';
 @Component({
   selector: 'app-statement',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
+    TreasuryLabelPipe,
     FormsModule,
     RouterModule,
     BadgeComponent,
@@ -196,7 +199,7 @@ export class StatementComponent {
   // ── payment modal ──────────────────────────────────────────────────
   protected readonly payOpen = signal(false);
   protected readonly paySubmitting = signal(false);
-  protected readonly treasuries = signal<LookupItem[]>([]);
+  protected readonly treasuries = signal<TreasuryLookupItem[]>([]);
 
   protected readonly payForm = signal<PaymentForm>(this.emptyPaymentForm());
 

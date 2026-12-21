@@ -242,8 +242,9 @@ export const API_ENDPOINTS = {
     details: (id: number) => `dashboard/contracts/${id}/details`,
     cancel: (id: number) => `dashboard/contracts/${id}/cancel`,
     returnContract: (id: number) => `dashboard/contracts/${id}/return`,
-    /** POST: create a direct installment contract (free-text product, no warehouse). */
+    /** POST: create a direct contract (free-text items) + its optional supplier invoice, atomically. */
     direct: 'dashboard/contracts/direct',
-    updateDirect: (id: number) => `dashboard/contracts/${id}/direct`,
+    /** PUT: edit a direct contract + update its linked supplier invoice in place. */
+    updateDirect: (id: number) => `dashboard/contracts/direct/${id}`,
   },
 } as const;

@@ -25,6 +25,8 @@ import {
   SubAccountVoucher,
 } from '../../models/sub-account.model';
 import { LookupItem } from '../../../../core/models/lookup.model';
+import { TreasuryLookupItem } from '../../models/treasury-lookup.model';
+import { TreasuryLabelPipe } from '../../../../shared/pipes/treasury-label.pipe';
 
 /**
  * Add a receipt / payment voucher to a single sub-account.
@@ -37,14 +39,14 @@ import { LookupItem } from '../../../../core/models/lookup.model';
   selector: 'app-sub-account-voucher-modal',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ReactiveFormsModule, ModalComponent, FormErrorComponent, CurrencyArPipe],
+  imports: [ReactiveFormsModule, ModalComponent, FormErrorComponent, CurrencyArPipe, TreasuryLabelPipe],
   templateUrl: './sub-account-voucher-modal.component.html',
 })
 export class SubAccountVoucherModalComponent {
   // ── inputs ──
   readonly open = input.required<boolean>();
   readonly account = input<SubAccount | null>(null);
-  readonly treasuries = input<LookupItem[]>([]);
+  readonly treasuries = input<TreasuryLookupItem[]>([]);
 
   // ── outputs ──
   readonly closed = output<void>();

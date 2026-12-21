@@ -55,6 +55,10 @@ export interface DashboardClient {
   overdueInstallmentsCount: number;
   /** Sum of overdue installment amounts across all of the client's contracts. */
   overdueInstallmentsAmount: number;
+  /** Due date of the oldest unpaid overdue installment; `null` when nothing is overdue. */
+  oldestOverdueDueDate?: string | null;
+  /** Days the oldest overdue installment is late as of today; `0` when nothing is overdue. */
+  maxDelayDays?: number;
 
   rating: DashboardClientRating | null;
   status: DashboardClientStatus;

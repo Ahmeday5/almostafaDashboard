@@ -28,11 +28,13 @@ import {
   Shareholder,
   UpdateShareholderPayload,
 } from '../../models/shareholder.model';
+import { TreasuryLookupItem } from '../../models/treasury-lookup.model';
+import { TreasuryLabelPipe } from '../../../../shared/pipes/treasury-label.pipe';
 
 @Component({
   selector: 'app-shareholder-form-modal',
   standalone: true,
-  imports: [ReactiveFormsModule, ModalComponent, FormErrorComponent],
+  imports: [ReactiveFormsModule, ModalComponent, FormErrorComponent, TreasuryLabelPipe],
   templateUrl: './shareholder-form-modal.component.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
@@ -55,7 +57,7 @@ export class ShareholderFormModalComponent {
   // ── state ──
   protected readonly submitting = signal(false);
   protected readonly serverError = signal<string | null>(null);
-  protected readonly treasuries = signal<LookupItem[]>([]);
+  protected readonly treasuries = signal<TreasuryLookupItem[]>([]);
   protected readonly treasuriesLoading = signal(false);
 
   // ── derived ──

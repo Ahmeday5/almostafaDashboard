@@ -25,6 +25,8 @@ import {
   SubAccountVoucher,
   UpdateSubAccountVoucherPayload,
 } from '../../models/sub-account.model';
+import { TreasuryLookupItem } from '../../models/treasury-lookup.model';
+import { TreasuryLabelPipe } from '../../../../shared/pipes/treasury-label.pipe';
 
 /**
  * Single edit dialog for a sub-account voucher, shared by the per-account
@@ -47,7 +49,7 @@ import {
   selector: 'app-sub-account-voucher-edit-modal',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ReactiveFormsModule, ModalComponent, FormErrorComponent],
+  imports: [ReactiveFormsModule, ModalComponent, FormErrorComponent, TreasuryLabelPipe],
   templateUrl: './sub-account-voucher-edit-modal.component.html',
   styleUrl: './sub-account-voucher-edit-modal.component.scss',
 })
@@ -68,7 +70,7 @@ export class SubAccountVoucherEditModalComponent {
   // ── state ──
   protected readonly submitting = signal(false);
   protected readonly serverError = signal<string | null>(null);
-  protected readonly treasuries = signal<LookupItem[]>([]);
+  protected readonly treasuries = signal<TreasuryLookupItem[]>([]);
 
   protected readonly typeOptions = VOUCHER_TYPE_OPTIONS;
   protected readonly VoucherType = VoucherType;

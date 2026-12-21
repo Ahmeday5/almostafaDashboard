@@ -92,3 +92,12 @@
   padding: 20px 0;
   justify-content: center;
 }
+
+.siq-note {
+  font-size: 11px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--bg2, #f8f9fa);
+  border-inline-start: 3px solid var(--bl, #0d6efd);
+  color: var(--txt2, #555);
+}

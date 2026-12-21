@@ -58,6 +58,8 @@ import {
   roundMoney,
   roundQuantity,
 } from '../../../../shared/utils/decimal.util';
+import { toTreasuryOption } from '../../../treasury/utils/treasury-lookup.util';
+import { TreasuryLookupItem } from '../../../treasury/models/treasury-lookup.model';
 
 interface LineFormShape {
   productId: FormControl<number>;
@@ -143,7 +145,7 @@ export class InvoiceNewComponent implements OnInit {
   protected readonly suppliers  = signal<LookupItem[]>([]);
   protected readonly warehouses = signal<LookupItem[]>([]);
   protected readonly products   = signal<LookupItem[]>([]);
-  protected readonly treasuries = signal<LookupItem[]>([]);
+  protected readonly treasuries = signal<TreasuryLookupItem[]>([]);
   protected readonly loadingRefs = signal(false);
 
   // Lookups are already active-only + role-scoped server-side.
@@ -159,7 +161,7 @@ export class InvoiceNewComponent implements OnInit {
     this.activeWarehouses().map((w) => ({ value: w.id, label: w.name })),
   );
   protected readonly treasuryOptions = computed<SearchableSelectOption[]>(() =>
-    this.activeTreasuries().map((t) => ({ value: t.id, label: t.name })),
+    this.activeTreasuries().map(toTreasuryOption),
   );
   protected readonly productOptions = computed<SearchableSelectOption[]>(() =>
     this.activeProducts().map((p) => ({ value: p.id, label: p.name })),

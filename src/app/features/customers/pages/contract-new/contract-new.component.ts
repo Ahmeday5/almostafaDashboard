@@ -57,6 +57,8 @@ import {
 } from '../../../contracts/utils/contract-terms.util';
 import { DashboardClient } from '../../models/dashboard-client.model';
 import { LookupItem } from '../../../../core/models/lookup.model';
+import { toTreasuryOption } from '../../../treasury/utils/treasury-lookup.util';
+import { TreasuryLookupItem } from '../../../treasury/models/treasury-lookup.model';
 
 export interface ItemBreakdown {
   name: string;
@@ -110,7 +112,7 @@ export class ContractNewComponent implements OnInit {
   protected readonly clients = signal<DashboardClient[]>([]);
   protected readonly products = signal<LookupItem[]>([]);
   protected readonly warehouses = signal<LookupItem[]>([]);
-  protected readonly treasuries = signal<LookupItem[]>([]);
+  protected readonly treasuries = signal<TreasuryLookupItem[]>([]);
   protected readonly representatives = signal<LookupItem[]>([]);
 
   protected readonly clientOptions = computed<SearchableSelectOption[]>(() =>
@@ -123,7 +125,7 @@ export class ContractNewComponent implements OnInit {
     this.warehouses().map((w) => ({ value: w.id, label: w.name })),
   );
   protected readonly treasuryOptions = computed<SearchableSelectOption[]>(() =>
-    this.treasuries().map((t) => ({ value: t.id, label: t.name })),
+    this.treasuries().map(toTreasuryOption),
   );
   protected readonly representativeOptions = computed<SearchableSelectOption[]>(() =>
     this.representatives().map((r) => ({ value: r.id, label: r.name })),
@@ -280,7 +282,7 @@ export class ContractNewComponent implements OnInit {
       clients: this.customersService.listAllClients().pipe(catchError(() => of([] as DashboardClient[]))),
       products: this.productsService.lookup().pipe(catchError(() => of([] as LookupItem[]))),
       warehouses: this.warehouseService.lookup().pipe(catchError(() => of([] as LookupItem[]))),
-      treasuries: this.treasuryService.lookup().pipe(catchError(() => of([] as LookupItem[]))),
+      treasuries: this.treasuryService.lookup().pipe(catchError(() => of([] as TreasuryLookupItem[]))),
       reps: this.repsService.lookup().pipe(catchError(() => of([] as LookupItem[]))),
       details: id
         ? this.contractsService.getDetails(id).pipe(catchError(() => of(null as ContractDetails | null)))

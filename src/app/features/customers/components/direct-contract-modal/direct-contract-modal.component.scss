@@ -172,3 +172,32 @@
   .dcm-step-label { display: none; }
   .dcm-step { justify-content: center; }
 }
+
+/* ── Supplier invoice (saved with the contract) ── */
+.dcm-invoice-card {
+  border: 1px solid var(--bd, #dee2e6);
+  border-inline-start: 3px solid var(--bl, #0d6efd);
+  border-radius: 8px;
+  padding: 10px 12px;
+  margin-bottom: 12px;
+  background: var(--bg2, #f8f9fa);
+}
+.dcm-invoice-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+.dcm-invoice-title { font-weight: 600; font-size: 13px; }
+.dcm-invoice-num { font-size: 11px; color: var(--txt2, #6c757d); margin-inline-start: 6px; }
+.dcm-invoice-status { font-size: 11px; color: var(--txt2, #6c757d); }
+.dcm-invoice-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 6px 12px;
+  font-size: 12px;
+  > div { display: flex; flex-direction: column; }
+  span { color: var(--txt2, #6c757d); font-size: 11px; }
+}

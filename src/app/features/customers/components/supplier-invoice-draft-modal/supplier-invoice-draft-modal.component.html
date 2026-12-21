@@ -1,9 +1,7 @@
 <app-modal
   [open]="open()"
-  title="فاتورة مشتريات مباشرة"
+  [title]="isEdit() ? 'تعديل فاتورة المورد' : 'فاتورة المورد'"
   size="lg"
-  [closeOnBackdrop]="!submitting()"
-  [closeOnEsc]="!submitting()"
   (closed)="close()"
 >
   @if (loadingRefs()) {
@@ -12,7 +10,10 @@
       <span>جاري تحميل الموردين والخزائن...</span>
     </div>
   } @else {
-    <form [formGroup]="form" (ngSubmit)="submit()" novalidate autocomplete="off">
+    <form [formGroup]="form" (ngSubmit)="confirm()" novalidate autocomplete="off">
+      <div class="siq-note mb-3">
+        تُحفظ الفاتورة مع العقد في عملية واحدة — لن تُسجَّل إلا عند حفظ العقد، ولا تُنشأ فاتورة إذا فشل حفظه.
+      </div>
       <div class="row g-3">
         <div class="col-12 col-md-6">
           <label class="form-label">المورد <span class="text-danger">*</span></label>
@@ -110,18 +111,40 @@
         </div>
 
         <div class="col-12 col-md-6">
-          <label class="form-label">الخزنة <span class="siq-optional">(اختياري إن لم يوجد مدفوع)</span></label>
+          <label class="form-label">
+            الخزنة
+            @if (treasuryRequired()) {
+              <span class="text-danger">*</span>
+            } @else {
+              <span class="siq-optional">(مطلوبة عند وجود مدفوع)</span>
+            }
+          </label>
           <app-searchable-select
             formControlName="treasuryId"
             [options]="treasuryOptions()"
             placeholder="— اختر الخزنة —"
             searchPlaceholder="ابحث باسم الخزنة…"
           />
+          @if (treasuryRequired() && !form.controls.treasuryId.value && form.controls.treasuryId.touched) {
+            <div class="text-danger small mt-1">اختر الخزنة التي يُصرف منها المبلغ المدفوع.</div>
+          }
         </div>
 
         <div class="col-6 col-md-3">
           <label class="form-label">المدفوع الآن</label>
-          <input type="number" min="0" [step]="moneyStep" inputmode="decimal" class="form-control" formControlName="paidAmount" dir="ltr" />
+          <input
+            type="number"
+            min="0"
+            [step]="moneyStep"
+            inputmode="decimal"
+            class="form-control"
+            formControlName="paidAmount"
+            dir="ltr"
+            [class.is-invalid]="paidExceedsTotal() || form.controls.paidAmount.invalid"
+          />
+          @if (paidExceedsTotal()) {
+            <div class="text-danger small mt-1">لا يمكن أن يتجاوز إجمالي الفاتورة.</div>
+          }
         </div>
 
         <div class="col-6 col-md-3">
@@ -149,25 +172,18 @@
           <span>{{ grandTotal() | preciseCurrencyAr }}</span>
         </div>
       </div>
-
-      @if (serverError(); as msg) {
-        <div class="alert alert-danger mt-3 mb-0" role="alert" style="font-size:11px;">{{ msg }}</div>
-      }
     </form>
   }
 
   <ng-container modal-footer>
-    <button type="button" class="btn" [disabled]="submitting()" (click)="close()">إلغاء</button>
+    <button type="button" class="btn" (click)="close()">إلغاء</button>
     <button
       type="button"
-      class="btn btn-bl d-inline-flex align-items-center gap-2"
-      [disabled]="submitting() || loadingRefs() || form.invalid"
-      (click)="submit()"
+      class="btn btn-bl"
+      [disabled]="loadingRefs() || form.invalid || paidExceedsTotal()"
+      (click)="confirm()"
     >
-      @if (submitting()) {
-        <span class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span>
-      }
-      <span>{{ submitting() ? 'جاري الحفظ...' : 'حفظ الفاتورة والمتابعة' }}</span>
+      {{ isEdit() ? 'تحديث الفاتورة' : 'اعتماد الفاتورة والمتابعة' }}
     </button>
   </ng-container>
 </app-modal>

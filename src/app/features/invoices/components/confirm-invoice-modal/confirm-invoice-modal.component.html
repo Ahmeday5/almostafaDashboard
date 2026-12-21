@@ -43,7 +43,7 @@
       >
         <option [ngValue]="0" disabled>— اختر الخزنة —</option>
         @for (t of activeTreasuries(); track t.id) {
-          <option [ngValue]="t.id">{{ t.name }}</option>
+          <option [ngValue]="t.id">{{ t | treasuryLabel }}</option>
         }
       </select>
       <app-form-error [control]="form.controls.treasuryId" label="الخزنة" />

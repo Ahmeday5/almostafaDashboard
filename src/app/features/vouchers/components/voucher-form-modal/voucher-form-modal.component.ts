@@ -42,6 +42,8 @@ import { VoucherPartyPickerComponent } from '../voucher-party-picker/voucher-par
 
 import { TreasuryService } from '../../../treasury/services/treasury.service';
 import { CapitalClassificationsService } from '../../../treasury/services/capital-classifications.service';
+import { TreasuryLookupItem } from '../../../treasury/models/treasury-lookup.model';
+import { TreasuryLabelPipe } from '../../../../shared/pipes/treasury-label.pipe';
 
 /**
  * Create / edit voucher modal.
@@ -57,7 +59,7 @@ import { CapitalClassificationsService } from '../../../treasury/services/capita
   selector: 'app-voucher-form-modal',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ReactiveFormsModule, ModalComponent, FormErrorComponent, VoucherPartyPickerComponent],
+  imports: [ReactiveFormsModule, ModalComponent, FormErrorComponent, VoucherPartyPickerComponent, TreasuryLabelPipe],
   templateUrl: './voucher-form-modal.component.html',
 })
 export class VoucherFormModalComponent {
@@ -97,7 +99,7 @@ export class VoucherFormModalComponent {
   protected readonly loadingDetail = signal(false);
   protected readonly serverError = signal<string | null>(null);
 
-  protected readonly treasuries = signal<LookupItem[]>([]);
+  protected readonly treasuries = signal<TreasuryLookupItem[]>([]);
   protected readonly classifications = signal<LookupItem[]>([]);
 
   /** Mirrors `relatedPartyType` so the picker / classification select react to it. */

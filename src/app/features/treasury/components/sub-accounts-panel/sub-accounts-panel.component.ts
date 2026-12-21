@@ -49,6 +49,7 @@ import { SubAccountFormModalComponent } from '../sub-account-form-modal/sub-acco
 import { SubAccountVoucherModalComponent } from '../sub-account-voucher-modal/sub-account-voucher-modal.component';
 import { SubAccountStatementModalComponent } from '../sub-account-statement-modal/sub-account-statement-modal.component';
 import { SubAccountTransferModalComponent } from '../sub-account-transfer-modal/sub-account-transfer-modal.component';
+import { TreasuryLookupItem } from '../../models/treasury-lookup.model';
 
 const DEFAULT_PAGE_SIZE = 10;
 const REFETCH_DEBOUNCE_MS = 250;
@@ -137,7 +138,7 @@ export class SubAccountsPanelComponent {
   // ── voucher modal ──
   protected readonly voucherOpen = signal(false);
   protected readonly voucherAccount = signal<SubAccount | null>(null);
-  protected readonly treasuriesLookup = signal<LookupItem[]>([]);
+  protected readonly treasuriesLookup = signal<TreasuryLookupItem[]>([]);
   protected readonly repsLookup = signal<LookupItem[]>([]);
   /** The form offers "الإدارة" as its empty choice, so drop the id-0 entry. */
   protected readonly formRepsLookup = computed(() =>

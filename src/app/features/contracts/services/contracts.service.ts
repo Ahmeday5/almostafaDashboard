@@ -24,6 +24,19 @@ import {
 } from '../models/contract.model';
 
 const CONTRACTS_CACHE_KEY = 'contracts';
+
+/**
+ * Direct-contract writes can also create/update/delete the linked supplier
+ * invoice and move treasury cash, so they drop those caches as well.
+ */
+const DIRECT_CONTRACT_INVALIDATE_KEYS = [
+  CONTRACTS_CACHE_KEY,
+  'client',
+  'treasur',
+  'financial-separation',
+  'supplier-purchase-invoices',
+  'suppliers',
+] as const;
 const CONTRACT_DETAILS_TTL_MS = 60 * 1000;
 const CONTRACTS_LIST_TTL_MS = 30 * 1000;
 
@@ -81,7 +94,8 @@ export class ContractsService {
   }
 
   /**
-   * Direct installment-contract creation (no product/warehouse link).
+   * Direct contract creation (no product/warehouse link). The optional
+   * `supplierInvoice` is saved in the same DB transaction — both or neither.
    *
    * POST /dashboard/contracts/direct
    */
@@ -92,14 +106,7 @@ export class ContractsService {
       API_ENDPOINTS.contracts.direct,
       buildDirectContractPayload(payload),
       {
-        context: withInlineHandling(
-          withCacheInvalidate([
-            CONTRACTS_CACHE_KEY,
-            'client',
-            'treasur',
-            'financial-separation',
-          ]),
-        ),
+        context: withInlineHandling(withCacheInvalidate(DIRECT_CONTRACT_INVALIDATE_KEYS)),
       },
     );
   }
@@ -131,26 +138,20 @@ export class ContractsService {
   }
 
   /**
-   * Update an existing direct installment contract (no product/warehouse link).
+   * Update a direct contract. Sending `supplierInvoice` updates the SAME
+   * linked invoice in place; omitting it leaves the linked invoice unchanged.
    *
-   * PUT /dashboard/contracts/{id}/direct
+   * PUT /dashboard/contracts/direct/{id}
    */
   updateDirect(
     id: number,
     payload: DirectContractFormState,
-  ): Observable<void> {
-    return this.api.put<void>(
+  ): Observable<CreatedDirectContract> {
+    return this.api.put<CreatedDirectContract>(
       API_ENDPOINTS.contracts.updateDirect(id),
       buildDirectContractPayload(payload),
       {
-        context: withInlineHandling(
-          withCacheInvalidate([
-            CONTRACTS_CACHE_KEY,
-            'client',
-            'treasur',
-            'financial-separation',
-          ]),
-        ),
+        context: withInlineHandling(withCacheInvalidate(DIRECT_CONTRACT_INVALIDATE_KEYS)),
       },
     );
   }
@@ -183,15 +184,15 @@ export class ContractsService {
 
   /**
    * Permanently deletes a contract — server-side only allowed when the
-   * contract's status is Cancelled (400 otherwise).
+   * contract's status is Cancelled (400 otherwise). A direct contract's linked
+   * supplier invoice is deleted with it and its paid amount refunded to the
+   * treasury, so the invoice/treasury/supplier caches are dropped too.
    *
    * DELETE /dashboard/contracts/{id}
    */
   delete(id: number): Observable<void> {
     return this.api.delete<void>(API_ENDPOINTS.contracts.delete(id), {
-      context: withInlineHandling(
-        withCacheInvalidate([CONTRACTS_CACHE_KEY, 'client']),
-      ),
+      context: withInlineHandling(withCacheInvalidate(DIRECT_CONTRACT_INVALIDATE_KEYS)),
     });
   }
 

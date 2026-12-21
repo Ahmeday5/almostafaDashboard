@@ -23,6 +23,7 @@ import { todayIsoDate } from '../../../../shared/utils/date-iso.util';
 import { TreasuryService } from '../../../treasury/services/treasury.service';
 import { RepsService } from '../../services/reps.service';
 import { CommissionPayoutResult } from '../../models/rep.model';
+import { toTreasuryOption } from '../../../treasury/utils/treasury-lookup.util';
 
 /**
  * Admin: pays (part of) a representative's outstanding commission. The
@@ -89,7 +90,7 @@ export class CommissionPayoutModalComponent {
         this.treasuryService.lookup().subscribe({
           next: (list) =>
             this.treasuries.set(
-              list.map((t) => ({ value: t.id, label: t.name })),
+              list.map(toTreasuryOption),
             ),
           error: () => this.treasuries.set([]),
         });

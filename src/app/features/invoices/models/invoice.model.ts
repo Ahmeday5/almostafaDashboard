@@ -110,7 +110,8 @@ export interface PurchaseInvoice {
    * direct `PUT .../{id}/direct` to a warehouse-linked one) is rejected
    * with a 400 by the server.
    */
-  isDirect: boolean;
+  isDirect: boolean;  /** Direct contract this invoice was saved with; `null` for a standalone invoice. */
+  contractId?: number | null;
 }
 
 /** POST /dashboard/supplier-purchase-invoices */

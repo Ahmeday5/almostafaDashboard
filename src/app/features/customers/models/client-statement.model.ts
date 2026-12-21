@@ -1,4 +1,5 @@
 import { PagedResponse } from '../../../core/models/api-response.model';
+import { LinkedSupplierInvoice } from '../../contracts/models/contract.model';
 
 /** Single product/service line nested inside a `ClientContractRow`. */
 export interface ClientContractRowItem {
@@ -98,6 +99,8 @@ export interface ContractDetails {
   representative: ContractDetailsRepresentative | null;
   /** Only set for direct contracts that have a supplier attached. */
   supplier: ContractDetailsSupplier | null;
+  /** Supplier invoice saved with a direct contract (same transaction); `null` otherwise. */
+  supplierInvoice?: LinkedSupplierInvoice | null;
   summary: ContractDetailsSummary;
   nextInstallment: ContractNextInstallment | null;
   installments: ContractInstallmentRow[];

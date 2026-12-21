@@ -29,11 +29,14 @@ import {
   readCommissionPercent,
   repDefaultCommission,
 } from '../../../contracts/utils/contract-terms.util';
+import { TreasuryLookupItem } from '../../../treasury/models/treasury-lookup.model';
+import { TreasuryLabelPipe } from '../../../../shared/pipes/treasury-label.pipe';
 
 @Component({
   selector: 'app-convert-to-contract-modal',
   standalone: true,
   imports: [
+    TreasuryLabelPipe,
     ReactiveFormsModule,
     ModalComponent,
     FormErrorComponent,
@@ -71,7 +74,7 @@ export class ConvertToContractModalComponent {
   protected readonly serverError = signal<string | null>(null);
 
   protected readonly warehouses = signal<LookupItem[]>([]);
-  protected readonly treasuries = signal<LookupItem[]>([]);
+  protected readonly treasuries = signal<TreasuryLookupItem[]>([]);
   protected readonly loadingRefs = signal(false);
   // ── data ──
   protected readonly reps = signal<LookupItem[]>([]);

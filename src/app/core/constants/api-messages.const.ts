@@ -22,11 +22,16 @@ export function containsArabic(text: string): boolean {
   return /[؀-ۿ]/.test(text);
 }
 
-/** Lowercase, collapse whitespace, strip surrounding quotes and trailing punctuation. */
+/**
+ * Lowercase, collapse whitespace, strip surrounding quotes and trailing
+ * punctuation, and fold collection indexes (`items[2]` → `items[]`) so one key
+ * covers every line of a list.
+ */
 function normalize(raw: string): string {
   return raw
     .trim()
     .replace(/\s+/g, ' ')
+    .replace(/\[\d+\]/g, '[]')
     .replace(/^["'`]+|["'`]+$/g, '')
     .replace(/[.!]+$/g, '')
     .toLowerCase();
@@ -53,6 +58,24 @@ const EXACT_MESSAGES: Record<string, string> = {
   // delete-oriented `LINKED_RECORDS_AR` text. Pin it here so it always wins.
   'لا يمكن تعديل هذا السند لأنه مرتبط بعملية في النظام':
     'لا يمكن تعديل هذا السند لأنه مرتبط بعملية في النظام',
+  // Direct contract — embedded supplier invoice (`supplierInvoice` validation).
+  // Exact keys so the generic "is required"/"not found" patterns never win.
+  'supplierinvoice.supplierid is required': 'اختر مورد فاتورة المشتريات.',
+  "supplierinvoice.supplierid must match the contract's supplierid":
+    'مورد فاتورة المشتريات يجب أن يطابق مورد العقد.',
+  'supplierinvoice.paidamount cannot be negative': 'المبلغ المدفوع للمورد لا يمكن أن يكون سالبًا.',
+  'supplierinvoice.treasuryid is required when paidamount is greater than 0':
+    'اختر الخزنة التي يُصرف منها المبلغ المدفوع للمورد.',
+  'supplierinvoice.treasuryid was not found': 'خزنة فاتورة المشتريات غير موجودة.',
+  'supplierinvoice.paidamount cannot exceed the invoice net total':
+    'المبلغ المدفوع للمورد لا يمكن أن يتجاوز صافي إجمالي الفاتورة.',
+  'supplierinvoice.items[].productname is required': 'اسم الصنف مطلوب في كل بنود فاتورة المشتريات.',
+  'supplierinvoice.items[].quantity must be greater than 0':
+    'كمية كل صنف في فاتورة المشتريات يجب أن تكون أكبر من صفر.',
+  'supplierinvoice.items[].unitprice cannot be negative':
+    'سعر الوحدة في فاتورة المشتريات لا يمكن أن يكون سالبًا.',
+  'supplierinvoice.items[].discountamount must be between 0 and the line total':
+    'خصم الصنف في فاتورة المشتريات يجب أن يكون بين صفر وإجمالي الصنف.',
 };
 
 interface MessagePattern {

@@ -146,6 +146,12 @@
           <span class="id-date-label">المندوب / الإدارة</span>
           <span class="id-date-val">{{ inv.representativeName || 'الإدارة' }}</span>
         </div>
+        @if (inv.contractId) {
+          <div class="id-date-row">
+            <span class="id-date-label">مرتبطة بعقد</span>
+            <span class="id-date-val">عقد مباشر #{{ inv.contractId }}</span>
+          </div>
+        }
       </div>
     </section>
 

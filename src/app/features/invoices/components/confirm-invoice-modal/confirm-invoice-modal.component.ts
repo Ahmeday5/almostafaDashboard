@@ -22,6 +22,8 @@ import {
   PurchaseInvoiceListItem,
 } from '../../models/invoice.model';
 import { InvoicesService } from '../../services/invoices.service';
+import { TreasuryLookupItem } from '../../../treasury/models/treasury-lookup.model';
+import { TreasuryLabelPipe } from '../../../../shared/pipes/treasury-label.pipe';
 
 /**
  * Captures the treasury that funds the `paidAmount` portion of a Draft
@@ -40,6 +42,7 @@ import { InvoicesService } from '../../services/invoices.service';
   selector: 'app-confirm-invoice-modal',
   standalone: true,
   imports: [
+    TreasuryLabelPipe,
     ReactiveFormsModule,
     ModalComponent,
     FormErrorComponent,
@@ -67,7 +70,7 @@ export class ConfirmInvoiceModalComponent {
   // ── state ──
   protected readonly submitting = signal(false);
   protected readonly serverError = signal<string | null>(null);
-  protected readonly treasuries = signal<LookupItem[]>([]);
+  protected readonly treasuries = signal<TreasuryLookupItem[]>([]);
   protected readonly loadingTreasuries = signal(false);
   /** Full invoice (with `treasuryId`) — fetched lazily so the modal can
    *  pre-select whatever treasury the user already chose at create-time. */

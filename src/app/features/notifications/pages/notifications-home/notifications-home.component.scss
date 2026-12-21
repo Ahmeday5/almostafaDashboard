@@ -70,3 +70,14 @@
   display: flex;
   justify-content: space-between;
 }
+
+/* ── LATE CUSTOMERS ── */
+.late-table { max-height: 360px; overflow-y: auto; }
+.late-sent td { opacity: .6; }
+.late-wa-btn { padding: 2px 8px; font-size: 13px; line-height: 1.4; }
+.late-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.late-toolbar-group { display: flex; align-items: center; gap: 4px; margin: 0; }
+.late-toolbar-label { font-size: 11px; color: var(--txt3); }
+.late-filter { width: auto; min-width: 100px; font-size: 11px; }
+.late-delay { font-size: 11px; white-space: nowrap; color: var(--am); }
+.late-delay--critical { color: var(--re); font-weight: 600; }

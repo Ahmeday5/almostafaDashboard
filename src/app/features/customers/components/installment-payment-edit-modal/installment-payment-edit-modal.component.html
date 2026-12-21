@@ -36,7 +36,7 @@
         [ngModel]="form().treasuryId ?? ''" (ngModelChange)="update('treasuryId', $event ? +$event : null)">
         <option value="">-- اختر الخزينة --</option>
         @for (t of treasuryOptions(); track t.id) {
-        <option [value]="t.id">{{ t.name }}</option>
+        <option [value]="t.id">{{ t | treasuryLabel }}</option>
         }
       </select>
     </div>
