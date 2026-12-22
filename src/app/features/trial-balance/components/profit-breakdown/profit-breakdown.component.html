@@ -1,14 +1,11 @@
 <ol class="pb-list">
   @for (step of steps(); track step.label) {
-    <li class="pb-row" [class.is-minus]="step.sign < 0">
-      <span class="pb-op" aria-hidden="true">{{ step.sign > 0 ? '+' : '−' }}</span>
+    <li class="pb-row" [class.is-minus]="step.amount < 0">
+      <span class="pb-op" aria-hidden="true">+</span>
       <div class="pb-body">
         <div class="pb-head">
           <span class="pb-label">{{ step.label }}</span>
-          <span class="pb-amount">
-            <span class="visually-hidden">{{ step.sign > 0 ? 'يُضاف' : 'يُخصم' }}</span>
-            {{ step.amount | balanceAmount }}
-          </span>
+          <span class="pb-amount">{{ step.amount | balanceAmount }}</span>
         </div>
         <div class="pb-track" aria-hidden="true">
           <span class="pb-fill" [style.width.%]="step.width"></span>
@@ -19,19 +16,23 @@
   }
 </ol>
 
-<div class="pb-result" [class.is-clamped]="clamped()">
+@if (representatives().length) {
+  <ul class="pb-reps" aria-label="أرباح المناديب">
+    @for (rep of representatives(); track rep.representativeId) {
+      <li class="pb-rep">
+        <span class="pb-rep-name">{{ rep.representativeName }}</span>
+        <span class="pb-rep-amount" [class.is-neg]="rep.amount < 0">{{ rep.amount | balanceAmount }}</span>
+      </li>
+    }
+  </ul>
+}
+
+<div class="pb-result" [class.is-neg]="profit().totalProfit < 0">
   <span class="pb-op" aria-hidden="true">=</span>
   <div class="pb-body">
     <div class="pb-head">
       <span class="pb-label">الأرباح الحالية</span>
       <span class="pb-amount">{{ profit().totalProfit | balanceAmount }}</span>
     </div>
-    @if (clamped()) {
-      <div class="pb-note" role="note">
-        الصافي الفعلي
-        <strong>{{ netProfit() | balanceAmount }}</strong>
-        (خسارة) — يُحتسب الإجمالي صفرًا لأنه لا يقل عن الصفر.
-      </div>
-    }
   </div>
 </div>

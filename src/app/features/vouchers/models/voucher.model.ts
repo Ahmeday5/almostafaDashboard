@@ -93,6 +93,11 @@ export interface CreateVoucherPayload {
   notes: string;
   /** Shareholder vouchers only — optional capital classification. */
   capitalClassificationId?: number | null;
+  /**
+   * Required when `treasuryId` is the profits treasury: the regular treasury
+   * the cash enters (Receipt) or leaves (Payment). Ignored otherwise.
+   */
+  cashTreasuryId?: number | null;
 }
 
 /**
@@ -106,6 +111,8 @@ export interface UpdateVoucherPayload {
   relatedPartyType: RelatedPartyTypeCode | null;
   relatedPartyId: number | null;
   notes: string;
+  /** Profits-treasury vouchers only — moves the cash leg to another treasury. */
+  cashTreasuryId?: number | null;
 }
 
 /** Query parameters supported by `GET /dashboard/vouchers`. */

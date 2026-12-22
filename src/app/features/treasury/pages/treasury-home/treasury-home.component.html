@@ -477,7 +477,9 @@
                     <app-badge [text]="directionLabel(op.direction)" [type]="directionBadge(op.direction)" />
                   </td>
                   <td>
-                    @if (op.partyName) {
+                    @if (referenceParty(op); as ref) {
+                    <app-badge [text]="ref.text" [type]="ref.type" />
+                    } @else if (op.partyName) {
                     <span style="display:block;font-weight:600" [class.trf-party-company]="op.partyType === 'Company'">{{ op.partyName }}</span>
                     @if (op.partyType) {
                     <app-badge [text]="partyLabel(op)" [type]="partyBadge(op)" />

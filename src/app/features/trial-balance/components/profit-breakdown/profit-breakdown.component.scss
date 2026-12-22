@@ -114,22 +114,38 @@
     font-weight: 800;
   }
 
-  &.is-clamped {
-    --pb-tone: var(--am);
-    --pb-tone-l: var(--am-l);
-    border-color: var(--am);
-    background: var(--am-l);
+  &.is-neg {
+    --pb-tone: var(--re);
+    --pb-tone-l: var(--re-l);
   }
 }
 
-.pb-note {
-  margin-top: 6px;
-  font-size: 10.5px;
-  line-height: 1.7;
-  color: var(--am);
+.pb-reps {
+  list-style: none;
+  margin: 2px 0 0;
+  padding: 6px 10px 6px 0;
+  margin-inline-start: 42px;
+  border-inline-start: 2px solid var(--brd2);
+  display: grid;
+  gap: 3px;
+}
 
-  strong {
-    font-weight: 800;
+.pb-rep {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding-inline-start: 10px;
+  font-size: 11px;
+  color: var(--txt2);
+}
+
+.pb-rep-amount {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+
+  &.is-neg {
+    color: var(--re);
   }
 }
 

@@ -40,15 +40,17 @@
         <input type="date" class="form-control" formControlName="date" />
       </div>
 
-      <div class="col-12">
-        <label class="form-label">الخزنة</label>
-        <app-searchable-select
-          formControlName="treasuryId"
-          [options]="treasuryOptions()"
-          placeholder="— اختر الخزنة —"
-          searchPlaceholder="ابحث باسم الخزنة…"
-        />
-      </div>
+      @if (!treasuryLocked()) {
+        <div class="col-12">
+          <label class="form-label">الخزنة</label>
+          <app-searchable-select
+            formControlName="treasuryId"
+            [options]="treasuryOptions()"
+            placeholder="— اختر الخزنة —"
+            searchPlaceholder="ابحث باسم الخزنة…"
+          />
+        </div>
+      }
 
       <div class="col-12">
         <label class="form-label">الملاحظات</label>

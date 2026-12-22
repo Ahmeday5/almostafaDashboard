@@ -13,6 +13,7 @@ export type BalanceLineKey =
   | 'subAccounts'
   | 'shareholders'
   | 'profit'
+  | 'deferredProfit'
   | 'suppliers';
 
 export interface BalanceEntry {
@@ -49,7 +50,9 @@ interface BalanceLineBase {
 export type BalanceLine =
   | (BalanceLineBase & { readonly kind: 'entries'; readonly entries: BalanceEntriesSpec })
   | (BalanceLineBase & { readonly kind: 'receivables'; readonly receivables: BalanceReceivables })
-  | (BalanceLineBase & { readonly kind: 'profit'; readonly profit: BalanceProfit });
+  | (BalanceLineBase & { readonly kind: 'profit'; readonly profit: BalanceProfit })
+  /** No drill-down — the panel shows the hint only. */
+  | (BalanceLineBase & { readonly kind: 'plain' });
 
 export interface BalanceSideView {
   readonly key: BalanceSideKey;

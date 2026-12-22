@@ -28,6 +28,13 @@
       }
       <span>تجميع سندات الشركة القديمة</span>
     </button>
+    <button class="btn btn-sm d-inline-flex align-items-center gap-1" [disabled]="fixingRounding()"
+      title="تصفية فروق التقريب الصغيرة المتبقية في خزنة الأرباح بعد التوزيع" (click)="runFixRounding()">
+      @if (fixingRounding()) {
+      <span class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span>
+      }
+      <span>تسوية فروق التقريب</span>
+    </button>
     }
     <button *appHasPermission="PERMS.treasuryFullAccess" class="btn btn-sm btn-te" [disabled]="!hasPendingProfits()"
       (click)="openCapitalizeAll()" title="ترحيل أرباح جميع المساهمين إلى رأس مالهم دفعةً واحدة">ترحيل إلى رأس
@@ -427,6 +434,36 @@
 <!-- ── COMPANY BALANCE (deposit / withdraw) ── -->
 <app-company-balance-modal [open]="companyBalanceOpen()" [balance]="companyBalance()"
   (closed)="closeCompanyBalance()" (saved)="onCompanyBalanceSaved()" />
+
+<!-- ── ROUNDING FIX — NEEDS REVIEW ── -->
+<app-modal [open]="roundingFix() !== null" title="فروق خزنة الأرباح تحتاج مراجعة" size="md"
+  (closed)="roundingFix.set(null)">
+  @if (roundingFix(); as r) {
+  <div class="alert alert-warning py-2" role="note" style="font-size:11.5px">{{ r.message }}</div>
+  <div class="tw mb-0">
+    <table>
+      <thead>
+        <tr>
+          <th>الجهة</th>
+          <th class="text-end">المبلغ المعلق</th>
+        </tr>
+      </thead>
+      <tbody>
+        @for (line of r.residuals; track $index) {
+        <tr>
+          <td class="fw-600">{{ line.name }}</td>
+          <td class="text-end" [class.text-danger]="line.amount < 0">{{ line.amount | currencyAr: true }}</td>
+        </tr>
+        } @empty {
+        <tr>
+          <td colspan="2" class="text-center text-muted py-3">لا توجد تفاصيل.</td>
+        </tr>
+        }
+      </tbody>
+    </table>
+  </div>
+  }
+</app-modal>
 
 <!-- ── HISTORICAL RECONCILE REPORT ── -->
 <app-modal [open]="reconcileReport() !== null" title="تقرير المعالجة التاريخية لرصيد الشركة" size="md"

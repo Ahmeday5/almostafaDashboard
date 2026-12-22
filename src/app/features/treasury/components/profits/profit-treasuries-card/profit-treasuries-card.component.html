@@ -41,26 +41,20 @@
             {{ t.shareholdersPendingShare | amountAr }}
           </dd>
         </div>
-        <button type="button" class="pt-details" (click)="detailsOpen.set(true)">
-          عرض التفاصيل
-          <span class="pt-details-count">({{ t.shareholders.length }} مساهم)</span>
-        </button>
-      </div>
-
-      <div class="pt-group">
-        <div class="pt-item">
-          <dt>
-            خزنة أرباح الشركة
-            <app-profit-info
-              field="Treasuries.CompanyProfitsTreasury"
-              [fallback]="hints.companyProfitsTreasury"
-            />
-          </dt>
-          <dd [class.pt-loss]="t.companyProfitsTreasury < 0">{{ t.companyProfitsTreasury | amountAr }}</dd>
+        <div class="pt-actions">
+          <button type="button" class="pt-details" (click)="detailsOpen.set(true)">
+            عرض التفاصيل
+            <span class="pt-details-count">({{ t.shareholders.length }} مساهم)</span>
+          </button>
+          <ng-container *appHasPermission="PERMS.vouchersFullAccess">
+            <button type="button" class="pt-details" (click)="voucherDirection.set('Receipt')">
+              + إيداع
+            </button>
+            <button type="button" class="pt-details" (click)="voucherDirection.set('Payment')">
+              − سحب
+            </button>
+          </ng-container>
         </div>
-        <p class="pt-note">
-          لا تشمل حصة الشركة من الأرباح التي لم تُسوَّ بعد — راجع إجمالي أرباح الشركة
-        </p>
       </div>
 
       <div class="pt-item">
@@ -117,4 +111,10 @@
       <app-profit-shareholders-table [rows]="t.shareholders" [columns]="shareholderColumns" />
     }
   </app-modal>
+
+  <app-profits-treasury-voucher-modal
+    [direction]="voucherDirection()"
+    [available]="t.companyPendingShare"
+    (closed)="voucherDirection.set(null)"
+  />
 }

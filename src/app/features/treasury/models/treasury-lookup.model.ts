@@ -15,4 +15,6 @@ export interface TreasuryLookupItem extends LookupItem {
   sharedWithAllRepresentatives: boolean;
   /** Owning representative of a sub-representative treasury; `null` otherwise. */
   representativeId: number | null;
+  /** False for treasuries that reject manual vouchers (company / representative profits). */
+  allowsManualOperations: boolean;
 }

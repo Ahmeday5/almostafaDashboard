@@ -77,6 +77,12 @@
   padding-inline-start: 24px;
 }
 
+.pt-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
 .pt-details {
   align-self: flex-start;
   margin-top: 4px;

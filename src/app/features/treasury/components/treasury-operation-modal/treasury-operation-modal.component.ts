@@ -28,6 +28,8 @@ import { cairoIsoDate } from '../../../../shared/utils/date-iso.util';
 import { toTreasuryOption } from '../../utils/treasury-lookup.util';
 import { TreasuryLookupItem } from '../../models/treasury-lookup.model';
 
+const PROFITS_TREASURY_ADJUSTMENT = 'ProfitsTreasuryAdjustment';
+
 /**
  * Edits a treasury operation's amount, date, notes and treasury. The party is
  * fixed. A changed date moves the row to its place, so the host refetches.
@@ -65,6 +67,17 @@ export class TreasuryOperationModalComponent {
     this.treasuries().map(toTreasuryOption),
   );
   protected readonly serverError = signal<string | null>(null);
+  /**
+   * The profits-treasury leg of a manual profits voucher can't move to another
+   * treasury (server rejects it) — only its cash leg can.
+   */
+  protected readonly treasuryLocked = computed(() => {
+    const op = this.operation();
+    return (
+      op?.referenceType === PROFITS_TREASURY_ADJUSTMENT &&
+      !this.treasuries().some((t) => t.id === op.treasuryId)
+    );
+  });
 
   protected readonly form = this.fb.nonNullable.group({
     amount: [0, [Validators.required, Validators.min(0.01)]],
@@ -119,7 +132,8 @@ export class TreasuryOperationModalComponent {
         amount: Number(raw.amount),
         date: raw.date || null,
         notes: notes || null,
-        treasuryId: Number(raw.treasuryId) && Number(raw.treasuryId) !== op.treasuryId
+        treasuryId: !this.treasuryLocked() &&
+          Number(raw.treasuryId) && Number(raw.treasuryId) !== op.treasuryId
           ? Number(raw.treasuryId)
           : null,
       })

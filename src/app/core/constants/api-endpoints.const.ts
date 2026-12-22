@@ -56,6 +56,8 @@ export const API_ENDPOINTS = {
     profitSettlement: 'dashboard/shareholders/profit-settlement',
     /** GET: preview the pending distribution + the profits treasury to draw from. */
     profitSettlementPreview: 'dashboard/shareholders/profit-settlement/preview',
+    /** POST (idempotent): zero sub-1.00 rounding residue left in the profits treasury. */
+    profitSettlementFixRounding: 'dashboard/shareholders/profit-settlement/fix-rounding',
     /** GET (paged): history of executed profit settlements. */
     profitSettlements: 'dashboard/shareholders/profit-settlements',
     profitSettlementById: (id: number) =>

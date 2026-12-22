@@ -118,3 +118,27 @@ export interface ProfitSettlementsQuery {
   pageIndex?: number;
   pageSize?: number;
 }
+
+/* ─────────────── fix-rounding (POST profit-settlement/fix-rounding) ─────────────── */
+
+export type ProfitRoundingFixStatus = 'NothingToFix' | 'Fixed' | 'NeedsReview';
+
+/** A pending amount left in the profits treasury; `shareholderId = null` is the company. */
+export interface ProfitRoundingResidual {
+  shareholderId: number | null;
+  name: string;
+  amount: number;
+}
+
+export interface ProfitRoundingFixResult {
+  applied: boolean;
+  status: ProfitRoundingFixStatus;
+  /** Arabic, server-provided. */
+  message: string;
+  profitsTreasuryBefore: number;
+  profitsTreasuryAfter: number;
+  /** Signed — negative means it was taken from the company balance. */
+  adjustmentAmount: number;
+  voucherNumber: string | null;
+  residuals: ProfitRoundingResidual[];
+}

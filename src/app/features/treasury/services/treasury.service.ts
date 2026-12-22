@@ -79,6 +79,18 @@ export class TreasuryService {
       );
   }
 
+  /** Admin-only: {@link lookup} plus the profits treasury (`type = Profits`). */
+  lookupWithProfits(): Observable<TreasuryLookupItem[]> {
+    return this.api
+      .get<unknown>(`${API_ENDPOINTS.treasuries.lookup}?includeProfitsTreasury=true`, {
+        context: withCache({ ttlMs: TREASURY_TTL_MS }),
+      })
+      .pipe(
+        toList<Partial<TreasuryLookupItem>>(),
+        map((rows) => rows.map(normalizeTreasuryLookup)),
+      );
+  }
+
   getById(id: number): Observable<Treasury> {
     return this.api.get<Treasury>(API_ENDPOINTS.treasuries.byId(id), {
       context: withCache({ ttlMs: TREASURY_TTL_MS }),

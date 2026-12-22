@@ -15,6 +15,7 @@ const LINE_COLORS: Readonly<Record<BalanceLineKey, string>> = {
   subAccounts: 'var(--pu)',
   shareholders: 'var(--bl-d)',
   profit: 'var(--gr)',
+  deferredProfit: 'var(--te)',
   suppliers: 'var(--pi)',
 };
 

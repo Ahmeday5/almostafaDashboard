@@ -11,6 +11,7 @@ export function normalizeTreasuryLookup(raw: Partial<TreasuryLookupItem>): Treas
     type: raw.type ?? '',
     sharedWithAllRepresentatives: raw.sharedWithAllRepresentatives === true,
     representativeId: raw.representativeId ?? null,
+    allowsManualOperations: raw.allowsManualOperations !== false,
   };
 }
 

@@ -3,12 +3,7 @@ import {
   TREASURY_TYPE_LABELS,
 } from '../../treasury/constants/treasury-type-labels';
 import { TreasuryType } from '../../treasury/enums/treasury-type.enum';
-import {
-  BalanceCheck,
-  BalanceProfit,
-  BalanceShareholder,
-  COMPANY_SHAREHOLDER_ID,
-} from '../models/balance-check.model';
+import { BalanceCheck } from '../models/balance-check.model';
 import {
   BalanceDiagnostic,
   BalanceEntry,
@@ -16,26 +11,7 @@ import {
   BalanceSideView,
   BalanceView,
 } from '../models/balance-view.model';
-import { formatAmount, formatCount, isZeroAmount } from './balance-format.util';
-
-/**
- * The profit figure as it *would* be without the server's zero floor:
- * gross contracts profit + revenues − expenses − distributed − commission.
- */
-export function computeNetProfit(p: BalanceProfit): number {
-  return (
-    p.grossContractsProfit +
-    p.revenues -
-    p.expenses -
-    p.distributedProfit -
-    p.representativeCommission
-  );
-}
-
-/** True when the server clamped a real loss to zero. */
-export function isProfitClamped(p: BalanceProfit): boolean {
-  return computeNetProfit(p) < 0 && isZeroAmount(p.totalProfit);
-}
+import { formatCount } from './balance-format.util';
 
 export function buildBalanceView(dto: BalanceCheck): BalanceView {
   return {
@@ -147,25 +123,18 @@ function buildAssets(dto: BalanceCheck): BalanceSideView {
   };
 }
 
-const COMPANY_TAG = { text: 'رصيد الشركة', type: 'purple' } as const;
-
-function isCompanyLine(s: BalanceShareholder): boolean {
-  return s.id === COMPANY_SHAREHOLDER_ID;
-}
-
 function buildObligations(dto: BalanceCheck): BalanceSideView {
   const o = dto.obligations;
   const total = o.total;
   const openInvoices = o.suppliers.reduce((s, x) => s + x.openInvoicesCount, 0);
-  const partnersCount = o.shareholders.filter((s) => !isCompanyLine(s)).length;
 
   const lines: BalanceLine[] = [
     {
       kind: 'entries',
       key: 'shareholders',
       label: 'رأس مال الشركاء',
-      hint: 'إجمالي مساهمات الشركاء في رأس المال + رصيد الشركة',
-      caption: `${formatCount(partnersCount)} شريك + الشركة`,
+      hint: 'إجمالي مساهمات الشركاء في رأس المال — رصيد الشركة محسوب ضمن الأرباح الحالية',
+      caption: `${formatCount(o.shareholders.length)} شريك`,
       icon: 'hand-coin',
       amount: o.shareholdersCapitalTotal,
       share: share(o.shareholdersCapitalTotal, total),
@@ -178,7 +147,6 @@ function buildObligations(dto: BalanceCheck): BalanceSideView {
           id: s.id,
           name: s.name,
           amount: s.contributedAmount,
-          ...(isCompanyLine(s) ? { tag: COMPANY_TAG } : {}),
         })),
       },
     },
@@ -186,12 +154,25 @@ function buildObligations(dto: BalanceCheck): BalanceSideView {
       kind: 'profit',
       key: 'profit',
       label: 'الأرباح الحالية',
-      hint: 'صافي الأرباح غير الموزعة بعد المصروفات والعمولات',
-      caption: isProfitClamped(o.profit) ? 'خسارة محتسبة صفرًا' : 'صافي بعد الخصومات',
+      hint: 'الأرباح الموجودة فعليًا ولم تُصرف بعد: خزنة الأرباح + أرباح الشركة + أرباح المناديب',
+      caption: 'الباقي عند الإدارة والمناديب',
       icon: 'trending-up',
       amount: o.profit.totalProfit,
       share: share(o.profit.totalProfit, total),
       profit: o.profit,
+    },
+    {
+      kind: 'plain',
+      key: 'deferredProfit',
+      label: 'الأرباح المؤجلة',
+      hint:
+        'ربح العقود الذي لم يُحصَّل بعد — الجزء المتضمَّن في الأقساط المتبقية من ربح العقد ' +
+        'وعمولة المندوب، ويشمل خسارة أي بيع تحت التكلفة لم تتحملها الخزائن. ' +
+        'الأقساط تظهر في الأصول بقيمتها الكاملة، لذلك يظهر ربحها غير المحقق هنا.',
+      caption: 'ربح غير محصَّل في الأقساط المتبقية',
+      icon: 'receipt',
+      amount: o.deferredProfit,
+      share: share(o.deferredProfit, total),
     },
     {
       kind: 'entries',
@@ -233,48 +214,20 @@ function buildObligations(dto: BalanceCheck): BalanceSideView {
 // ─────────────── diagnostics ───────────────
 
 /**
- * Known, structural reasons the two sides can drift apart. They're hints
- * for the reviewer, not proof — each is shown only when its trigger
- * condition is present in the current snapshot.
+ * Every structural gap (distributed profits, losses, unrealised margin) is
+ * now booked on the obligations side, so any remaining difference points at
+ * an inconsistent movement rather than a known accounting cause.
  */
-function buildDiagnostics(dto: BalanceCheck): BalanceDiagnostic[] {
-  const profit = dto.obligations.profit;
-  const out: BalanceDiagnostic[] = [];
-
-  if (profit.distributedProfit > 0) {
-    out.push({
-      tone: 'info',
-      title: 'الأرباح الموزعة ما زالت في الخزائن',
-      text:
-        `عند توزيع الأرباح تُخصم حصص المساهمين (${formatAmount(profit.distributedProfit)}) ` +
-        'من الأرباح الحالية فورًا، بينما تظل المبالغ نفسها في الخزائن حتى تُصرف فعليًا، ' +
-        'فترتفع الأصول عن الالتزامات بقيمة الجزء غير المصروف منها.',
-    });
-  }
-
-  if (isProfitClamped(profit)) {
-    out.push({
-      tone: 'warn',
-      title: 'خسارة غير محتسبة في الأرباح',
-      text:
-        `صافي الأرباح الفعلي ${formatAmount(computeNetProfit(profit))} (خسارة)، ` +
-        'لكن الأرباح الحالية لا تقل عن الصفر فتُحتسب صفرًا، ' +
-        'فتظهر قيمة الخسارة كفرق بين الأصول والالتزامات.',
-    });
-  }
-
-  if (out.length === 0) {
-    out.push({
+function buildDiagnostics(_dto: BalanceCheck): BalanceDiagnostic[] {
+  return [
+    {
       tone: 'warn',
       title: 'فرق غير مفسَّر',
       text:
-        'لا ينطبق أي من الأسباب المعروفة على الوضع الحالي. ' +
         'راجع آخر العمليات المسجلة (السندات، التحويلات، الفواتير، العقود) ' +
         'منذ آخر مرة كان فيها الميزان متوازنًا.',
-    });
-  }
-
-  return out;
+    },
+  ];
 }
 
 // ─────────────── helpers ───────────────

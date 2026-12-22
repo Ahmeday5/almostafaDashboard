@@ -92,6 +92,7 @@ export class InstallmentPaymentEditModalComponent {
       type: '',
       sharedWithAllRepresentatives: false,
       representativeId: null,
+      allowsManualOperations: true,
     };
     return [current, ...list];
   });

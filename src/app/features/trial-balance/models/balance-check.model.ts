@@ -27,13 +27,18 @@ export interface BalanceAssets {
 }
 
 export interface BalanceObligations {
-  /** Shareholders' capital + the company balance. */
+  /** Shareholders' capital only — the company balance now lives in `profit.companyProfitsTreasury`. */
   readonly shareholdersCapitalTotal: number;
-  /** First entry is the synthetic company row ({@link COMPANY_SHAREHOLDER_ID}). */
-  readonly shareholders: readonly BalanceShareholder[];
-  /** The company balance on its own (also included in the two fields above). */
+  /** The company's own balance — display only, already inside `profit.totalProfit`; never add it to a total. */
   readonly companyBalance: number;
+  readonly shareholders: readonly BalanceShareholder[];
   readonly profit: BalanceProfit;
+  /**
+   * Unrealised profit inside the remaining installments (contract margin +
+   * representative commission), plus any uncovered below-cost sale loss.
+   * Part of `total`.
+   */
+  readonly deferredProfit: number;
   readonly supplierPayablesTotal: number;
   readonly suppliers: readonly BalanceSupplier[];
   readonly total: number;
@@ -67,9 +72,6 @@ export interface BalanceSubAccount {
   readonly balance: number;
 }
 
-/** Id of the synthetic "الشركة" line the API prepends to `obligations.shareholders`. */
-export const COMPANY_SHAREHOLDER_ID = 0;
-
 export interface BalanceShareholder {
   readonly id: number;
   readonly name: string;
@@ -82,8 +84,24 @@ export interface BalanceProfit {
   readonly expenses: number;
   readonly distributedProfit: number;
   readonly representativeCommission: number;
-  /** Server-side result — floored at 0, so a loss is reported as 0. */
+  /**
+   * Current profits still held = `profitsTreasury + companyProfitsTreasury +
+   * representativesProfits`. Same figure as the profits screen; never clamped.
+   */
   readonly totalProfit: number;
+  /** Unsettled profits (company + shareholders pending shares). */
+  readonly profitsTreasury: number;
+  /** Company profits treasury (the company balance). */
+  readonly companyProfitsTreasury: number;
+  /** Σ unpaid representative commissions — may be negative (overpaid). */
+  readonly representativesProfits: number;
+  readonly representatives: readonly BalanceRepresentativeProfit[];
+}
+
+export interface BalanceRepresentativeProfit {
+  readonly representativeId: number;
+  readonly representativeName: string;
+  readonly amount: number;
 }
 
 export interface BalanceSupplier {

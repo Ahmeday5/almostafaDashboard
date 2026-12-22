@@ -1,0 +1,89 @@
+<app-modal
+  [open]="direction() !== null"
+  [title]="title()"
+  size="md"
+  [closeOnBackdrop]="!submitting()"
+  [closeOnEsc]="!submitting()"
+  (closed)="close()"
+>
+  @if (isWithdrawal()) {
+    <div class="alert alert-info py-2 mb-3" role="note" style="font-size:11px;">
+      المتاح للسحب (حصة الشركة غير المسواة):
+      <strong>{{ available() | amountAr }} ج.م</strong>
+    </div>
+  }
+
+  <form [formGroup]="form" (ngSubmit)="onSubmit()" novalidate autocomplete="off">
+    <div class="row g-3">
+      <div class="col-12 col-md-6">
+        <label class="form-label">المبلغ</label>
+        <div class="input-group">
+          <input
+            type="number"
+            class="form-control"
+            formControlName="amount"
+            min="0.01"
+            step="0.01"
+            inputmode="decimal"
+            dir="ltr"
+            [class.is-invalid]="isInvalid('amount') || exceedsAvailable()"
+          />
+          <span class="input-group-text">ج.م</span>
+        </div>
+        <app-form-error [control]="form.controls.amount" label="المبلغ" />
+        @if (exceedsAvailable()) {
+          <div class="invalid-feedback d-block">المبلغ يتجاوز المتاح للسحب</div>
+        }
+      </div>
+
+      <div class="col-12 col-md-6">
+        <label class="form-label">التاريخ</label>
+        <input type="date" class="form-control" formControlName="date" />
+      </div>
+
+      <div class="col-12">
+        <label class="form-label">
+          {{ isWithdrawal() ? 'الخزنة التي يُصرف منها' : 'الخزنة التي يدخل إليها المبلغ' }}
+        </label>
+        <app-searchable-select
+          formControlName="cashTreasuryId"
+          [options]="cashOptions()"
+          [placeholder]="loadingTreasuries() ? 'جاري التحميل…' : '— اختر الخزنة —'"
+          searchPlaceholder="ابحث باسم الخزنة…"
+        />
+        @if (isInvalid('cashTreasuryId')) {
+          <div class="invalid-feedback d-block">اختر الخزنة</div>
+        }
+      </div>
+
+      <div class="col-12">
+        <label class="form-label">الملاحظات</label>
+        <textarea class="form-control" rows="2" formControlName="notes"></textarea>
+      </div>
+    </div>
+
+    @if (serverError(); as msg) {
+      <div class="alert alert-danger mt-3 mb-0" role="alert" style="font-size:11px;">
+        {{ msg }}
+      </div>
+    }
+  </form>
+
+  <ng-container modal-footer>
+    <button type="button" class="btn" [disabled]="submitting()" (click)="close()">إلغاء</button>
+
+    <button
+      type="button"
+      class="btn d-inline-flex align-items-center gap-2"
+      [class.btn-re]="isWithdrawal()"
+      [class.btn-bl]="!isWithdrawal()"
+      [disabled]="submitting() || loadingTreasuries() || form.invalid || exceedsAvailable()"
+      (click)="onSubmit()"
+    >
+      @if (submitting()) {
+        <span class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span>
+      }
+      <span>{{ submitting() ? 'جاري الحفظ...' : isWithdrawal() ? 'سحب' : 'إيداع' }}</span>
+    </button>
+  </ng-container>
+</app-modal>

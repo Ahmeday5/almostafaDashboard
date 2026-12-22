@@ -97,6 +97,34 @@ const LINKED_RECORDS_AR =
  * first match wins, so list the most specific rules first.
  */
 const MESSAGE_PATTERNS: readonly MessagePattern[] = [
+  // ── profits treasury (manual vouchers / transfers) — before the generic families ──
+  {
+    test: /CashTreasuryId\s+is\s+required/i,
+    ar: () => 'اختر الخزنة النقدية لعملية خزنة الأرباح.',
+  },
+  { test: /cash\s+treasury\s+not\s+found/i, ar: () => 'الخزنة النقدية غير موجودة.' },
+  {
+    test: /cash\s+treasury\s+must\s+be\s+a\s+regular\s+treasury/i,
+    ar: () => 'الخزنة النقدية يجب أن تكون خزنة عادية وليست خزنة أرباح.',
+  },
+  {
+    test: /profits\s+treasury\s+voucher\s+stays\s+on\s+the\s+profits\s+treasury/i,
+    ar: () => 'عملية خزنة الأرباح تظل على خزنة الأرباح — يمكنك تغيير الخزنة النقدية فقط.',
+  },
+  {
+    test: /withdrawal\s+exceeds\s+the\s+available\s+balance\s+of\s+the\s+profits\s+treasury.*?Available:\s*(-?[\d,]+(?:\.\d+)?)/i,
+    ar: (m) =>
+      `مبلغ السحب يتجاوز المتاح في خزنة الأرباح (حصة الشركة غير المسواة). المتاح: ${m[1]} ج.م`,
+  },
+  {
+    test: /profits\s+treasury\s+can\s+only\s+be\s+transferred\s+to\s+or\s+from\s+the\s+company\s+profits\s+treasury/i,
+    ar: () => 'لا يمكن التحويل من أو إلى خزنة الأرباح إلا مع خزنة أرباح الشركة.',
+  },
+  {
+    test: /amount\s+exceeds\s+the\s+available\s+balance\s+of\s+'([^']+)'.*?Available:\s*(-?[\d,]+(?:\.\d+)?)/i,
+    ar: (m) => `المبلغ يتجاوز الرصيد المتاح في «${m[1]}». المتاح: ${m[2]} ج.م`,
+  },
+
   // ── relational / delete constraints (keep the "linked records" meaning) ──
   // Duplicate-key first: it's a *unique* constraint (already-exists), not an FK.
   {
